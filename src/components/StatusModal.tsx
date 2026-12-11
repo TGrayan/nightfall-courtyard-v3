@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { Download, Share2, ShieldCheck, Sliders, Trophy } from 'lucide-react';
+import {
+  Clapperboard,
+  Download,
+  Share2,
+  ShieldCheck,
+  Sliders,
+  Trophy,
+} from 'lucide-react';
 import { ARENA_SPECS, GAME_MODE_SPECS } from '../game/arenas';
 import { CLASS_SPECS } from '../game/career';
 import { CHIP_SPECS } from '../game/chips';
@@ -7,12 +14,17 @@ import { DRONE_SPECS } from '../game/drones';
 import { HudSnapshot } from '../game/types';
 import { WEATHER_PRESETS } from '../game/weather';
 import { shareOrDownloadBattleCard } from '../services/battleCard';
+import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
 
 interface StatusModalProps {
   hud: HudSnapshot;
   leaderboardStatus: string | null;
+  adBusy: boolean;
+  adNotice: { kind: 'ok' | 'info'; text: string } | null;
   onResume: () => void;
   onRevive: () => void;
+  onWatchAdRevive: () => void;
+  onWatchAdBonusScrap: () => void;
   onEndRun: () => void;
   onRestartFromBeginning: () => void;
   onTitle: () => void;
@@ -23,8 +35,12 @@ interface StatusModalProps {
 export const StatusModal: React.FC<StatusModalProps> = ({
   hud,
   leaderboardStatus,
+  adBusy,
+  adNotice,
   onResume,
   onRevive,
+  onWatchAdRevive,
+  onWatchAdBonusScrap,
   onEndRun,
   onRestartFromBeginning,
   onTitle,
@@ -338,6 +354,19 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           </div>
         )}
 
+        {isGameOver && adNotice && (
+          <div
+            data-testid="gameover-ad-notice"
+            className={`mt-2 rounded-lg border px-3 py-1.5 text-center text-[11px] font-bold ${
+              adNotice.kind === 'ok'
+                ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
+                : 'border-amber-500/45 bg-amber-950/40 text-amber-200'
+            }`}
+          >
+            {adNotice.text}
+          </div>
+        )}
+
         <div className="mt-4 flex flex-col gap-2">
           {!isGameOver && (
             <>
@@ -364,6 +393,60 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 <span>Settings &amp; HUD</span>
               </button>
             </>
+          )}
+
+          {isGameOver &&
+            IS_CRAZYGAMES &&
+            !hud.hasUsedAdRevive &&
+            !hud.extractedVictory &&
+            hud.customGameOverTitle !== 'POWER CORE DESTROYED' && (
+              <div
+                data-testid="second-wind-panel"
+                className="rounded-xl border border-cyan-400/65 bg-cyan-950/35 p-2.5"
+              >
+                <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold tracking-widest text-cyan-300 uppercase">
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-cyan-300" />
+                    <span>Second Wind</span>
+                  </span>
+                  <span className="font-mono-tabular text-cyan-200">
+                    Full HP · 3s Shield
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="watch-ad-revive-btn"
+                  disabled={adBusy}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onWatchAdRevive();
+                  }}
+                  className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold tracking-wider text-slate-950 uppercase shadow-lg transition-colors hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  <Clapperboard className="h-4 w-4" />
+                  <span>{adBusy ? 'Loading Ad...' : 'Watch Ad: Revive (1X)'}</span>
+                </button>
+              </div>
+            )}
+
+          {isGameOver && IS_CRAZYGAMES && (
+            <button
+              type="button"
+              data-testid="gameover-watch-ad-scrap-btn"
+              disabled={adBusy}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onWatchAdBonusScrap();
+              }}
+              className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-400/65 bg-emerald-500/15 px-4 py-2 text-xs font-extrabold tracking-wider text-emerald-200 uppercase transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <Clapperboard className="h-3.5 w-3.5 text-emerald-300" />
+              <span>
+                {adBusy
+                  ? 'Loading Ad...'
+                  : `Watch Ad: +${AD_SCRAP_REWARD} Scrap`}
+              </span>
+            </button>
           )}
 
           {isGameOver && (
@@ -409,26 +492,32 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             type="button"
             data-start="true"
             data-testid="restart-beginning"
+            disabled={adBusy}
             onClick={(e) => {
               e.currentTarget.blur();
               onRestartFromBeginning();
             }}
             className={
               isGameOver
-                ? 'min-h-[46px] w-full cursor-pointer rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold tracking-wide text-slate-950 uppercase hover:bg-amber-400'
-                : 'min-h-[42px] w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-2 text-sm font-semibold tracking-wide text-slate-100 uppercase hover:bg-slate-700'
+                ? 'min-h-[46px] w-full cursor-pointer rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold tracking-wide text-slate-950 uppercase hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-55'
+                : 'min-h-[42px] w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-2 text-sm font-semibold tracking-wide text-slate-100 uppercase hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-55'
             }
           >
-            {isGameOver ? 'New Run' : 'Restart from Wave 1'}
+            {isGameOver
+              ? adBusy
+                ? 'Loading...'
+                : 'Play Again'
+              : 'Restart from Wave 1'}
           </button>
 
           <button
             type="button"
+            disabled={adBusy}
             onClick={(e) => {
               e.currentTarget.blur();
               onTitle();
             }}
-            className="min-h-[40px] w-full cursor-pointer rounded-xl border border-slate-800 bg-transparent px-5 py-2 text-xs font-semibold tracking-wide text-slate-400 uppercase hover:text-slate-200"
+            className="min-h-[40px] w-full cursor-pointer rounded-xl border border-slate-800 bg-transparent px-5 py-2 text-xs font-semibold tracking-wide text-slate-400 uppercase hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-55"
           >
             Back to Title
           </button>

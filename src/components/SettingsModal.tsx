@@ -22,6 +22,7 @@ import {
   createTransferCode,
   redeemTransferCode,
 } from '../services/cloudSaveService';
+import { IS_CRAZYGAMES } from '../services/crazygames';
 
 interface SettingsModalProps {
   open: boolean;
@@ -648,7 +649,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {callsign} · {career.scrap} Scrap · Best {highScore.toLocaleString()}
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-                  Your Scrap, Skins, Classes, Armory Weapons, Drones, Tech Lab, and Daily Contracts back up silently to Firestore. Generate a 6-character Transfer Code to move your save to another browser or Android APK.
+                  {IS_CRAZYGAMES
+                    ? 'Your Scrap, Skins, Classes, Armory Weapons, Drones, Tech Lab, and Daily Contracts back up silently to Firestore. Generate a 6-character Transfer Code to move your save to another device or browser.'
+                    : 'Your Scrap, Skins, Classes, Armory Weapons, Drones, Tech Lab, and Daily Contracts back up silently to Firestore. Generate a 6-character Transfer Code to move your save to another browser or Android APK.'}
                 </p>
 
                 <button

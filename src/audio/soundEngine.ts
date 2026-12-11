@@ -14,6 +14,7 @@ export class SoundEngine {
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private muted = false;
+  private adMuted = false;
   private masterVolume = 0.85;
   private musicVolume = 0.7;
   private sfxVolume = 0.85;
@@ -28,6 +29,20 @@ export class SoundEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.syncGainLevels();
+  }
+
+  public setAdMuted(adMuted: boolean): void {
+    if (this.adMuted === adMuted) return;
+    this.adMuted = adMuted;
+    this.syncGainLevels();
+    if (!this.ctx) return;
+    if (adMuted) {
+      if (this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    } else if (!this.muted && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
   }
 
   public toggleMute(): boolean {
@@ -46,7 +61,7 @@ export class SoundEngine {
   private syncGainLevels(): void {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
     const now = this.ctx.currentTime;
-    const effectiveMaster = this.muted ? 0 : this.masterVolume;
+    const effectiveMaster = this.muted || this.adMuted ? 0 : this.masterVolume;
     this.masterGain.gain.setTargetAtTime(effectiveMaster, now, 0.02);
     this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.02);
     this.musicGain.gain.setTargetAtTime(this.musicVolume, now, 0.02);
@@ -76,7 +91,7 @@ export class SoundEngine {
       this.masterGain.connect(this.ctx.destination);
       this.syncGainLevels();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this.adMuted) {
       void this.ctx.resume().catch(() => {});
     }
   }
@@ -92,7 +107,7 @@ export class SoundEngine {
   }
 
   private ready(): AudioContext | null {
-    if (this.muted || this.masterVolume <= 0.001) return null;
+    if (this.muted || this.adMuted || this.masterVolume <= 0.001) return null;
     if (!this.ctx || this.ctx.state !== 'running') return null;
     return this.ctx;
   }

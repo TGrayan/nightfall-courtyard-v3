@@ -6,10 +6,31 @@ import {
   User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import firebaseConfigJson from '../firebase-applet-config.json';
+
+export interface FirebaseAppletConfig {
+  apiKey: string;
+  authDomain: string;
+  databaseURL?: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  measurementId?: string;
+  firestoreDatabaseId?: string;
+}
+
+export const firebaseConfig: FirebaseAppletConfig = firebaseConfigJson;
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const namedDatabaseId =
+  typeof firebaseConfig.firestoreDatabaseId === 'string' &&
+  firebaseConfig.firestoreDatabaseId.trim().length > 0
+    ? firebaseConfig.firestoreDatabaseId.trim()
+    : undefined;
+export const db = namedDatabaseId
+  ? getFirestore(app, namedDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 
 export interface AnonymousAuthResult {

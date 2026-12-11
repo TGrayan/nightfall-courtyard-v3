@@ -3,6 +3,7 @@ import {
   Bot,
   CalendarCheck,
   Check,
+  Clapperboard,
   Cpu,
   Crosshair,
   Lock,
@@ -40,9 +41,13 @@ import {
 } from '../game/types';
 import { CLASS_TACTICAL_SPECS, ULTIMATE_SPECS } from '../game/ultimates';
 import { PHASE1_ARMORY_WEAPONS, WEAPON_SPECS } from '../game/weapons';
+import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
 
 interface WorkshopPanelProps {
   career: CareerStats;
+  adBusy: boolean;
+  adNotice: { kind: 'ok' | 'info'; text: string } | null;
+  onWatchAdBonusScrap: () => void;
   onSelectClass: (classId: SurvivorClassId) => void;
   onBuyPermanentUpgrade: (id: PermanentUpgradeId) => void;
   onBuyTechLabUpgrade: (id: TechLabUpgradeId) => void;
@@ -54,6 +59,9 @@ interface WorkshopPanelProps {
 
 export const WorkshopPanel: React.FC<WorkshopPanelProps> = ({
   career,
+  adBusy,
+  adNotice,
+  onWatchAdBonusScrap,
   onSelectClass,
   onBuyPermanentUpgrade,
   onBuyTechLabUpgrade,
@@ -274,18 +282,51 @@ export const WorkshopPanel: React.FC<WorkshopPanelProps> = ({
 
       {/* Permanent Scrap Skill Tree */}
       <div className="border-t border-slate-800 pt-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-white uppercase">
             <Wrench className="h-3.5 w-3.5 text-amber-400" />
             <span>Permanent Scrap Armory</span>
           </div>
-          <span
-            data-testid="scrap-balance"
-            className="font-mono-tabular rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-extrabold text-amber-300"
-          >
-            {career.scrap} SCRAP
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {IS_CRAZYGAMES && (
+              <button
+                type="button"
+                data-testid="techlab-watch-ad-scrap-btn"
+                disabled={adBusy}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onWatchAdBonusScrap();
+                }}
+                className="flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/65 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-emerald-200 uppercase transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <Clapperboard className="h-3 w-3 text-emerald-300" />
+                <span>
+                  {adBusy
+                    ? 'Loading Ad...'
+                    : `Watch Ad: +${AD_SCRAP_REWARD} Scrap`}
+                </span>
+              </button>
+            )}
+            <span
+              data-testid="scrap-balance"
+              className="font-mono-tabular rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-extrabold text-amber-300"
+            >
+              {career.scrap} SCRAP
+            </span>
+          </div>
         </div>
+        {IS_CRAZYGAMES && adNotice && (
+          <div
+            data-testid="techlab-ad-notice"
+            className={`mb-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+              adNotice.kind === 'ok'
+                ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
+                : 'border-amber-500/45 bg-amber-950/40 text-amber-200'
+            }`}
+          >
+            {adNotice.text}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {PERMANENT_UPGRADE_ORDER.map((id) => {

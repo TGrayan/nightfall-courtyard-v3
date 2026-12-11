@@ -1,11 +1,15 @@
 import React from 'react';
-import { Check, Lock } from 'lucide-react';
+import { Check, Clapperboard, Lock } from 'lucide-react';
 import { getSkinProgress, SKIN_ORDER, SKIN_SPECS } from '../game/career';
 import { CareerStats, SkinId } from '../game/types';
+import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
 
 interface SkinsPanelProps {
   career: CareerStats;
   previewSkinId: SkinId;
+  adBusy: boolean;
+  adNotice: { kind: 'ok' | 'info'; text: string } | null;
+  onWatchAdBonusScrap: () => void;
   onPreview: (skinId: SkinId) => void;
   onEquip: (skinId: SkinId) => void;
 }
@@ -13,6 +17,9 @@ interface SkinsPanelProps {
 export const SkinsPanel: React.FC<SkinsPanelProps> = ({
   career,
   previewSkinId,
+  adBusy,
+  adNotice,
+  onWatchAdBonusScrap,
   onPreview,
   onEquip,
 }) => {
@@ -24,7 +31,7 @@ export const SkinsPanel: React.FC<SkinsPanelProps> = ({
       className="pointer-events-auto flex max-h-[42dvh] w-full max-w-2xl flex-col rounded-2xl border border-slate-700/80 p-2.5 shadow-2xl sm:max-h-[48dvh] sm:p-4"
       style={{ backgroundColor: '#090A0F' }}
     >
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-slate-800/90 pb-1.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-1.5">
         <div>
           <div className="text-[10px] font-bold tracking-widest text-cyan-300 uppercase">
             Live 3D Operative Preview
@@ -33,10 +40,44 @@ export const SkinsPanel: React.FC<SkinsPanelProps> = ({
             {previewSpec.name}
           </div>
         </div>
-        <div className="font-mono-tabular text-[11px] font-semibold text-slate-400">
-          {career.unlockedSkins.length}/{SKIN_ORDER.length} Unlocked
+        <div className="flex flex-wrap items-center gap-2">
+          {IS_CRAZYGAMES && (
+            <button
+              type="button"
+              data-testid="skins-watch-ad-scrap-btn"
+              disabled={adBusy}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onWatchAdBonusScrap();
+              }}
+              className="flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/65 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-emerald-200 uppercase transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <Clapperboard className="h-3 w-3 text-emerald-300" />
+              <span>
+                {adBusy
+                  ? 'Loading Ad...'
+                  : `Watch Ad: +${AD_SCRAP_REWARD} Scrap`}
+              </span>
+            </button>
+          )}
+          <div className="font-mono-tabular text-[11px] font-semibold text-slate-400">
+            {career.unlockedSkins.length}/{SKIN_ORDER.length} Unlocked
+          </div>
         </div>
       </div>
+
+      {IS_CRAZYGAMES && adNotice && (
+        <div
+          data-testid="skins-ad-notice"
+          className={`mb-2 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+            adNotice.kind === 'ok'
+              ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
+              : 'border-amber-500/45 bg-amber-950/40 text-amber-200'
+          }`}
+        >
+          {adNotice.text}
+        </div>
+      )}
 
       <div className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3 sm:gap-2">
         {SKIN_ORDER.map((id) => {

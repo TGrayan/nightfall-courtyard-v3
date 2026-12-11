@@ -938,6 +938,8 @@ export class GameEngine {
   private dashDirZ = -1;
   private invulnTimer = 0;
   private hasUsedRevive = false;
+  private hasUsedAdRevive = false;
+  private scrapAwardedThisRun = 0;
   private arenaGroup = new THREE.Group();
   private arena: ArenaId = loadRunProgress()?.arena ?? 'courtyard';
   private mode: GameModeId = (() => {
@@ -4036,6 +4038,20 @@ export class GameEngine {
     return this.career;
   }
 
+  public grantAdBonusScrap(amount: number): CareerStats {
+    const safeAmount = Math.max(0, Math.round(amount));
+    if (safeAmount <= 0) return this.career;
+    this.career = saveCareerStats({
+      ...this.career,
+      scrap: this.career.scrap + safeAmount,
+    });
+    this.sound.unlock();
+    this.sound.playUpgrade();
+    this.callbacks.onCareerUpdate?.(this.career);
+    this.emitHudSnapshot(true);
+    return this.career;
+  }
+
   public buyPermanentUpgrade(
     id: PermanentUpgradeId,
   ): { purchased: boolean; career: CareerStats } {
@@ -4629,6 +4645,8 @@ export class GameEngine {
       this.inRunScrap = saved.inRunScrap ?? 0;
       this.killsTowardNextUp = 0;
       this.hasUsedRevive = Boolean(saved.hasUsedRevive);
+      this.hasUsedAdRevive = false;
+      this.scrapAwardedThisRun = 0;
       if (saved.equippedGear) {
         this.equippedGear = saved.equippedGear;
       }
@@ -4677,6 +4695,8 @@ export class GameEngine {
       this.score = 0;
       this.kills = 0;
       this.hasUsedRevive = false;
+      this.hasUsedAdRevive = false;
+      this.scrapAwardedThisRun = 0;
       if (this.mode === 'daily') {
         const cfg = getDailyChallengeConfig();
         this.arena = cfg.arena;
@@ -5027,6 +5047,123 @@ export class GameEngine {
     this.emitHudSnapshot(true);
   }
 
+  public triggerAdRevive(): void {
+    if (
+      (this.phase !== 'gameover' && this.phase !== 'revive') ||
+      this.hasUsedAdRevive ||
+      this.extractedVictory ||
+      this.customGameOverTitle === 'POWER CORE DESTROYED'
+    ) {
+      return;
+    }
+    this.sound.unlock();
+    this.hasUsedAdRevive = true;
+    this.hp = this.maxHp;
+    this.ghostHp = this.maxHp;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+
+    const activeState = this.getActiveWeaponState();
+    activeState.mag = this.getWeaponMagSize(activeState.id);
+
+    this.invulnTimer = REVIVE_INVULN_SEC;
+    this.playerRig.root.visible = shouldFlashInvulnMesh(this.invulnTimer);
+    this.bloodSplatter = 0;
+    this.customGameOverTitle = null;
+
+    const classSpec = CLASS_SPECS[this.career.selectedClass];
+    const shockRadius =
+      REVIVE_SHOCKWAVE_RADIUS * classSpec.reviveShockwaveRadiusMult;
+    const reviveColor =
+      SKIN_SPECS[this.career.equippedSkinId]?.reviveColor ?? 0x38bdf8;
+
+    hapticReviveShockwave();
+    this.sound.playRevive();
+    this.trauma = Math.min(1.0, this.trauma + 0.55);
+    this.spawnFlashRing(this.playerX, this.playerZ, shockRadius, reviveColor, 0.46);
+    this.spawnBurstParticles(
+      this.playerX,
+      0.9,
+      this.playerZ,
+      28,
+      reviveColor,
+      9.5,
+    );
+
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.dying) continue;
+      const dx = z.x - this.playerX;
+      const dz = z.z - this.playerZ;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      const push = computeReviveShockwavePush(
+        this.playerX,
+        this.playerZ,
+        z.x,
+        z.z,
+        z.radius,
+      );
+      if (!push.inRange && dist > shockRadius + z.radius) continue;
+      const dirX = push.inRange ? push.dirX : dx / dist;
+      const dirZ = push.inRange ? push.dirZ : dz / dist;
+      const pushForce =
+        (push.inRange ? push.pushForce : 14) * classSpec.reviveShockwavePushMult;
+      const resist =
+        z.kind === 'boss' ? 0.35 : z.kind === 'breacher' ? 0.65 : 1.0;
+      z.knockVx += dirX * pushForce * resist;
+      z.knockVz += dirZ * pushForce * resist;
+      z.stunTimer = Math.max(z.stunTimer, z.kind === 'boss' ? 0.9 : 1.5);
+      z.isWindingUp = false;
+      z.chargePending = false;
+      if (z.rig.telegraphRing) z.rig.telegraphRing.visible = false;
+      if (z.rig.telegraphLine) z.rig.telegraphLine.visible = false;
+    }
+
+    for (let i = 0; i < this.acidPuddles.length; i++) {
+      const puddle = this.acidPuddles[i];
+      if (!puddle.active) continue;
+      if (
+        isAcidPoolClearedByRevive(
+          this.playerX,
+          this.playerZ,
+          puddle.x,
+          puddle.z,
+          1.85,
+        )
+      ) {
+        puddle.active = false;
+      }
+    }
+    for (let i = this.acidProjectiles.length - 1; i >= 0; i--) {
+      const ap = this.acidProjectiles[i];
+      if (
+        Math.hypot(
+          ap.mesh.position.x - this.playerX,
+          ap.mesh.position.z - this.playerZ,
+        ) <= shockRadius
+      ) {
+        this.scene.remove(ap.mesh);
+        this.acidProjectiles.splice(i, 1);
+      }
+    }
+    for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
+      const bp = this.bossProjectiles[i];
+      if (
+        Math.hypot(bp.x - this.playerX, bp.z - this.playerZ) <= shockRadius
+      ) {
+        this.scene.remove(bp.mesh);
+        this.bossProjectiles.splice(i, 1);
+      }
+    }
+
+    this.pickupToast = 'SECOND WIND · FULL HP + 3S SHIELD';
+    this.pickupToastTimer = 2.4;
+    this.clearHeldInputs();
+    this.persistCurrentProgress();
+    this.setPhase('playing');
+    this.emitHudSnapshot(true);
+  }
+
   public confirmEndRun(): void {
     if (this.phase !== 'revive') return;
     this.finalizeGameOver();
@@ -5106,13 +5243,15 @@ export class GameEngine {
         ? baseScrap * 1.25
         : baseScrap,
     );
+    const deltaScrap = Math.max(0, scrapReward - this.scrapAwardedThisRun);
+    this.scrapAwardedThisRun += deltaScrap;
     this.lastScrapEarned = scrapReward;
     this.career.bestWave = Math.max(this.career.bestWave, this.wave);
     this.career.bestScore = Math.max(
       this.career.bestScore,
       Math.round(this.score),
     );
-    this.career.scrap += scrapReward;
+    this.career.scrap += deltaScrap;
     if (fromExtraction) {
       this.career.totalExtractions = (this.career.totalExtractions ?? 0) + 1;
     }
@@ -5206,6 +5345,10 @@ export class GameEngine {
     this.sound.unlock();
     this.sound.toggleMute();
     this.emitHudSnapshot(true);
+  }
+
+  public setAdAudioMuted(muted: boolean): void {
+    this.sound.setAdMuted(muted);
   }
 
   private setPhase(next: GamePhase): void {
@@ -11655,6 +11798,7 @@ export class GameEngine {
       bloodSplatter: Math.round(this.bloodSplatter * 20) / 20,
       bloodSeed: this.bloodSeed,
       hasUsedRevive: this.hasUsedRevive,
+      hasUsedAdRevive: this.hasUsedAdRevive,
       fps: this.currentFps,
       showFps: this.settings.showFps,
       autoFire: this.settings.autoFire,

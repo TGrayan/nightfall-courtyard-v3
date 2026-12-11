@@ -1,12 +1,10 @@
 {
-  "projectId": "keen-silo-9q7xb",
-  "appId": "1:1055961897498:web:8cf70cbc894fe445924fa3",
-  "apiKey": "AIzaSyBh-nuRaFCDg3S70DtUUZXdRp63M8_IZJ0",
-  "authDomain": "keen-silo-9q7xb.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-neondeadzonemobi-1f1fb4da-d417-42f9-aa15-1c6dce3fd928",
-  "storageBucket": "keen-silo-9q7xb.firebasestorage.app",
-  "messagingSenderId": "1055961897498",
-  "measurementId": "",
-  "oAuthClientId": "1055961897498-7atsvsafh4ak342gjd0fkfqp8tvbelt9.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "apiKey": "AIzaSyBGEi7G98U985b2xCUwiNgoOWWHNybgHIw",
+  "authDomain": "nightfall-courtyard-v3.firebaseapp.com",
+  "databaseURL": "https://nightfall-courtyard-v3-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "projectId": "nightfall-courtyard-v3",
+  "storageBucket": "nightfall-courtyard-v3.firebasestorage.app",
+  "messagingSenderId": "484075889864",
+  "appId": "1:484075889864:web:07a61a415049414f62f1fd",
+  "measurementId": "G-YS7263RJKP"
 }

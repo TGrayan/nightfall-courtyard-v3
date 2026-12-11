@@ -3,6 +3,7 @@ import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { isRemoteVersionNewer } from '../game/semver';
 import { RemoteAppConfig } from '../game/types';
+import { IS_CRAZYGAMES } from './crazygames';
 
 export interface AppUpdateInfo extends RemoteAppConfig {
   platform: 'APK' | 'WEB';
@@ -50,10 +51,11 @@ export async function checkForAppUpdate(
       return null;
     }
 
-    const downloadUrl =
-      typeof data.downloadUrl === 'string' && isSafeDownloadUrl(data.downloadUrl)
+    const downloadUrl = IS_CRAZYGAMES
+      ? ''
+      : typeof data.downloadUrl === 'string' && isSafeDownloadUrl(data.downloadUrl)
         ? data.downloadUrl
-        : 'https://nightfallcourtyard.lovable.app';
+        : '';
 
     const changelog =
       typeof data.changelog === 'string' ? data.changelog.trim() : '';

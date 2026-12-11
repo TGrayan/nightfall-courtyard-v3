@@ -593,6 +593,7 @@ export interface HudSnapshot {
   bloodSplatter: number; // 0..1 screen blood splatter intensity
   bloodSeed: number;
   hasUsedRevive: boolean;
+  hasUsedAdRevive: boolean;
   fps: number;
   showFps: boolean;
   autoFire: boolean;

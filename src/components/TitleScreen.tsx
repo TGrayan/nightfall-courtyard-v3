@@ -45,6 +45,7 @@ import {
   SELECTABLE_WEATHER_ORDER,
   SELECTABLE_WEATHER_SPECS,
 } from '../game/weather';
+import { IS_CRAZYGAMES } from '../services/crazygames';
 import { AppUpdateInfo } from '../services/updateChecker';
 import { BestiaryPanel } from './BestiaryPanel';
 import { SkinsPanel } from './SkinsPanel';
@@ -64,6 +65,9 @@ interface TitleScreenProps {
   isOnline: boolean;
   career: CareerStats;
   appUpdate: AppUpdateInfo | null;
+  adBusy: boolean;
+  adNotice: { kind: 'ok' | 'info'; text: string } | null;
+  onWatchAdBonusScrap: () => void;
   onTriggerWebUpdate: () => void;
   onChangeCallsign: (raw: string) => void;
   onSelectArena: (id: ArenaId) => void;
@@ -108,6 +112,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   isOnline,
   career,
   appUpdate,
+  adBusy,
+  adNotice,
+  onWatchAdBonusScrap,
   onTriggerWebUpdate,
   onChangeCallsign,
   onSelectArena,
@@ -277,8 +284,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           })}
         </div>
 
-        {/* Android APK Update Banner or Non-Blocking Web Auto-Update Banner */}
-        {appUpdate && appUpdate.platform === 'APK' && (
+        {/* Android APK Update Banner (hidden on CrazyGames builds) or Non-Blocking Web Auto-Update Banner */}
+        {!IS_CRAZYGAMES && appUpdate && appUpdate.platform === 'APK' && (
           <div
             data-testid="android-update-banner"
             className="flex max-w-lg flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/75 bg-amber-950/90 px-3.5 py-2 text-xs shadow-lg"
@@ -760,6 +767,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <SkinsPanel
               career={career}
               previewSkinId={previewSkinId}
+              adBusy={adBusy}
+              adNotice={adNotice}
+              onWatchAdBonusScrap={onWatchAdBonusScrap}
               onPreview={(skinId) => setPreviewSkinId(skinId)}
               onEquip={onEquipSkin}
             />
@@ -770,6 +780,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="flex w-full justify-center pb-1 sm:my-auto">
             <WorkshopPanel
               career={career}
+              adBusy={adBusy}
+              adNotice={adNotice}
+              onWatchAdBonusScrap={onWatchAdBonusScrap}
               onSelectClass={onSelectClass}
               onBuyPermanentUpgrade={onBuyPermanentUpgrade}
               onBuyTechLabUpgrade={onBuyTechLabUpgrade}

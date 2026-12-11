@@ -55,6 +55,16 @@ import {
   updateLeaderboardIdentity,
 } from './services/leaderboardService';
 import {
+  AD_SCRAP_REWARD,
+  initCrazyGames,
+  isCombatActiveForSdk,
+  notifyGameplayStop,
+  requestMidgameAdOnPlayAgain,
+  requestRewardedAd,
+  subscribeAdAudioMute,
+  syncGameplayLifecycle,
+} from './services/crazygames';
+import {
   AppUpdateInfo,
   checkForAppUpdate,
   triggerWebCacheBustReload,
@@ -137,6 +147,7 @@ function createDefaultHudSnapshot(): HudSnapshot {
     bloodSplatter: 0,
     bloodSeed: 1,
     hasUsedRevive: false,
+    hasUsedAdRevive: false,
     fps: 60,
     showFps: initialSettings.showFps,
     autoFire: initialSettings.autoFire,
@@ -202,7 +213,44 @@ export default function App() {
   const [floatingDamages, setFloatingDamages] = useState<FloatingDamage[]>([]);
   const [upgradesOpen, setUpgradesOpen] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [adBusy, setAdBusy] = useState(false);
+  const [adNotice, setAdNotice] = useState<{
+    kind: 'ok' | 'info';
+    text: string;
+  } | null>(null);
+  const adNoticeTimerRef = useRef<number | null>(null);
   const loginRecordedUidRef = useRef<string | null>(null);
+
+  const showAdNotice = useCallback((kind: 'ok' | 'info', text: string) => {
+    setAdNotice({ kind, text });
+    if (adNoticeTimerRef.current !== null) {
+      window.clearTimeout(adNoticeTimerRef.current);
+    }
+    adNoticeTimerRef.current = window.setTimeout(() => {
+      setAdNotice(null);
+      adNoticeTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    void initCrazyGames();
+    return () => {
+      notifyGameplayStop();
+      if (adNoticeTimerRef.current !== null) {
+        window.clearTimeout(adNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeCombat = isCombatActiveForSdk({
+      phase: hud.phase,
+      hasPerkDraft: Boolean(hud.perkDraftChoices),
+      hasWeaponDraft: Boolean(hud.weaponDraftChoices),
+      upgradesOpen,
+    });
+    syncGameplayLifecycle(activeCombat);
+  }, [hud.phase, hud.perkDraftChoices, hud.weaponDraftChoices, upgradesOpen]);
 
   useEffect(() => {
     let active = true;
@@ -406,6 +454,7 @@ export default function App() {
     const startWeather = parseWeatherParam(params.get('weather'));
 
     let engine: GameEngine | null = null;
+    let unsubscribeAdMute: (() => void) | null = null;
     try {
       engine = new GameEngine(
         container,
@@ -421,6 +470,9 @@ export default function App() {
         startWeather,
       );
       engineRef.current = engine;
+      unsubscribeAdMute = subscribeAdAudioMute((muted) => {
+        engine?.setAdAudioMuted(muted);
+      });
     } catch (err) {
       setWebglError(
         err instanceof Error ? err.message : 'Unable to initialize 3D WebGL renderer.',
@@ -428,6 +480,7 @@ export default function App() {
     }
 
     return () => {
+      unsubscribeAdMute?.();
       engineRef.current = null;
       engine?.dispose();
     };
@@ -447,6 +500,62 @@ export default function App() {
     },
     [],
   );
+
+  const handleWatchAdBonusScrap = useCallback(async () => {
+    if (adBusy) return;
+    setAdBusy(true);
+    try {
+      const res = await requestRewardedAd();
+      if (res.rewarded) {
+        engineRef.current?.grantAdBonusScrap(AD_SCRAP_REWARD);
+        showAdNotice('ok', `+${AD_SCRAP_REWARD} SCRAP AWARDED!`);
+      } else {
+        showAdNotice(
+          'info',
+          res.reason === 'sdk_unavailable'
+            ? 'Ad unavailable (blocked or offline).'
+            : 'Ad closed before reward completed.',
+        );
+      }
+    } finally {
+      setAdBusy(false);
+    }
+  }, [adBusy, showAdNotice]);
+
+  const handleWatchAdRevive = useCallback(async () => {
+    if (adBusy) return;
+    setAdBusy(true);
+    try {
+      const res = await requestRewardedAd();
+      if (res.rewarded) {
+        engineRef.current?.triggerAdRevive();
+      } else {
+        showAdNotice(
+          'info',
+          res.reason === 'sdk_unavailable'
+            ? 'Rewarded ad unavailable right now.'
+            : 'Watch the full ad to trigger Second Wind.',
+        );
+      }
+    } finally {
+      setAdBusy(false);
+    }
+  }, [adBusy, showAdNotice]);
+
+  const handleRestartFromStatusModal = useCallback(async () => {
+    if (adBusy) return;
+    setSettingsOpen(false);
+    setUpgradesOpen(false);
+    if (hud.phase === 'gameover') {
+      setAdBusy(true);
+      try {
+        await requestMidgameAdOnPlayAgain();
+      } finally {
+        setAdBusy(false);
+      }
+    }
+    engineRef.current?.startNewGame({ fromBeginning: true });
+  }, [adBusy, hud.phase]);
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#070a10] touch-none select-none">
@@ -481,6 +590,9 @@ export default function App() {
           isOnline={Boolean(firebaseUser)}
           career={career}
           appUpdate={appUpdate}
+          adBusy={adBusy}
+          adNotice={adNotice}
+          onWatchAdBonusScrap={() => void handleWatchAdBonusScrap()}
           onTriggerWebUpdate={() => void triggerWebCacheBustReload()}
           onChangeCallsign={(raw) => {
             const saved = engineRef.current?.setCallsign(raw);
@@ -637,14 +749,14 @@ export default function App() {
         <StatusModal
           hud={hud}
           leaderboardStatus={leaderboardStatus}
+          adBusy={adBusy}
+          adNotice={adNotice}
           onResume={() => engineRef.current?.resumeGame()}
           onRevive={() => engineRef.current?.triggerRevive()}
+          onWatchAdRevive={() => void handleWatchAdRevive()}
+          onWatchAdBonusScrap={() => void handleWatchAdBonusScrap()}
           onEndRun={() => engineRef.current?.confirmEndRun()}
-          onRestartFromBeginning={() => {
-            setSettingsOpen(false);
-            setUpgradesOpen(false);
-            engineRef.current?.startNewGame({ fromBeginning: true });
-          }}
+          onRestartFromBeginning={() => void handleRestartFromStatusModal()}
           onTitle={() => {
             setSettingsOpen(false);
             setUpgradesOpen(false);

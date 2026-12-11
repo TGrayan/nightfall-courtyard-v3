@@ -2,6 +2,7 @@ import { ARENA_SPECS, GAME_MODE_SPECS } from '../game/arenas';
 import { SKIN_SPECS } from '../game/career';
 import { ArenaId, GameModeId, SkinId } from '../game/types';
 import { APP_VERSION } from '../game/version';
+import { IS_CRAZYGAMES } from './crazygames';
 
 export interface BattleCardInput {
   callsign: string;
@@ -219,7 +220,13 @@ export async function generateBattleCardBlob(
 
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '700 24px monospace';
-  ctx.fillText('PLAY NOW: nightfallcourtyard.lovable.app', 102, height - 110);
+  ctx.fillText(
+    IS_CRAZYGAMES
+      ? 'NIGHTFALL COURTYARD · SURVIVAL EDITION'
+      : 'PLAY NOW: nightfallcourtyard.lovable.app',
+    102,
+    height - 110,
+  );
 
   ctx.fillStyle = '#F59E0B';
   ctx.font = '900 22px system-ui, -apple-system, sans-serif';
@@ -240,7 +247,9 @@ export async function shareOrDownloadBattleCard(
 
   const cleanTag = (input.clanTag ?? '').trim().toUpperCase();
   const shareName = cleanTag ? `[${cleanTag}] ${input.callsign}` : input.callsign;
-  const summaryText = `Nightfall Courtyard v${APP_VERSION.replace(/^v/i, '')} — ${shareName} survived to Wave ${input.wave} (${input.kills} kills, ${input.score.toLocaleString()} pts) on ${ARENA_SPECS[input.arena].name} [${GAME_MODE_SPECS[input.mode].shortLabel}]! Play at https://nightfallcourtyard.lovable.app`;
+  const summaryText = IS_CRAZYGAMES
+    ? `Nightfall Courtyard v${APP_VERSION.replace(/^v/i, '')} — ${shareName} survived to Wave ${input.wave} (${input.kills} kills, ${input.score.toLocaleString()} pts) on ${ARENA_SPECS[input.arena].name} [${GAME_MODE_SPECS[input.mode].shortLabel}]!`
+    : `Nightfall Courtyard v${APP_VERSION.replace(/^v/i, '')} — ${shareName} survived to Wave ${input.wave} (${input.kills} kills, ${input.score.toLocaleString()} pts) on ${ARENA_SPECS[input.arena].name} [${GAME_MODE_SPECS[input.mode].shortLabel}]! Play at https://nightfallcourtyard.lovable.app`;
   const file = new File(
     [blob],
     `nightfall-battle-card-w${input.wave}.png`,
