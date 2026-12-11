@@ -1,0 +1,505 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCallsign(callsign) {
+      return callsign is string
+        && callsign.size() >= 3
+        && callsign.size() <= 15
+        && callsign.matches('^[A-Za-z0-9 ]{3,15}$')
+        && !callsign.matches('^ +$');
+    }
+
+    function isValidClanTag(tag) {
+      return tag is string
+        && (tag.size() == 0 || (tag.size() >= 3 && tag.size() <= 4 && tag.matches('^[A-Z0-9]{3,4}$')));
+    }
+
+    function isValidTransferCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.size() == 10 && dateKey.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidArena(arena) {
+      return arena is string && arena in [
+        'courtyard',
+        'parking_deck',
+        'helipad',
+        'subway',
+        'biolab',
+        'rooftop'
+      ];
+    }
+
+    function isValidSkin(skinId) {
+      return skinId is string && skinId in [
+        'nightwatch',
+        'crimson_recon',
+        'hazmat_breacher',
+        'cyber_ronin',
+        'storm_phantom',
+        'golden_sovereign',
+        'cyber_ronin_crimson',
+        'hazmat_bio_ops',
+        'phantom_wraith',
+        'wasteland_juggernaut',
+        'cryo_vanguard',
+        'apex_gold_commander'
+      ];
+    }
+
+    function isValidPlatform(platform) {
+      return platform is string && platform in ['Web', 'APK'];
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid',
+          'callsign',
+          'wave',
+          'kills',
+          'score',
+          'mode',
+          'arena',
+          'skinId',
+          'platform',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'callsign',
+          'clanTag',
+          'appVersion',
+          'wave',
+          'kills',
+          'score',
+          'mode',
+          'arena',
+          'skinId',
+          'platform',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && isValidCallsign(data.callsign)
+        && (!('clanTag' in data) || isValidClanTag(data.clanTag))
+        && (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 16))
+        && data.wave is int
+        && data.wave >= 1
+        && data.wave <= 200
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 1000000
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 100000000
+        && data.mode is string
+        && data.mode in ['normal', 'storm', 'blackout', 'boss_rush', 'extraction', 'siege', 'weekly', 'daily']
+        && isValidArena(data.arena)
+        && isValidSkin(data.skinId)
+        && isValidPlatform(data.platform)
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyLeaderboardEntry(data, dateKey) {
+      return data.keys().hasAll([
+          'uid',
+          'callsign',
+          'dateKey',
+          'mutator',
+          'wave',
+          'kills',
+          'score',
+          'mode',
+          'arena',
+          'skinId',
+          'platform',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'callsign',
+          'clanTag',
+          'appVersion',
+          'dateKey',
+          'mutator',
+          'wave',
+          'kills',
+          'score',
+          'mode',
+          'arena',
+          'skinId',
+          'platform',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && isValidCallsign(data.callsign)
+        && (!('clanTag' in data) || isValidClanTag(data.clanTag))
+        && (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 16))
+        && data.dateKey is string
+        && data.dateKey == dateKey
+        && data.mutator is string
+        && data.mutator.size() >= 1
+        && data.mutator.size() <= 48
+        && data.wave is int
+        && data.wave >= 1
+        && data.wave <= 200
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 1000000
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 100000000
+        && data.mode is string
+        && data.mode == 'daily'
+        && isValidArena(data.arena)
+        && isValidSkin(data.skinId)
+        && isValidPlatform(data.platform)
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareerMap(career) {
+      return career is map
+        && career.keys().size() <= 32
+        && career.keys().hasAll(['scrap', 'totalKills', 'bestWave', 'bestScore'])
+        && career.scrap is int
+        && career.scrap >= 0
+        && career.scrap <= 100000000
+        && career.totalKills is int
+        && career.totalKills >= 0
+        && career.totalKills <= 100000000
+        && career.bestWave is int
+        && career.bestWave >= 1
+        && career.bestWave <= 999
+        && career.bestScore is int
+        && career.bestScore >= 0
+        && career.bestScore <= 100000000
+        && (!('unlockedChips' in career) || (career.unlockedChips is list && career.unlockedChips.size() <= 12 && (career.unlockedChips.size() == 0 || career.unlockedChips[0] is string)))
+        && (!('equippedChips' in career) || (career.equippedChips is list && career.equippedChips.size() <= 3 && (career.equippedChips.size() == 0 || career.equippedChips[0] is string)))
+        && (!('maxThreatUnlocked' in career) || (career.maxThreatUnlocked is int && career.maxThreatUnlocked >= 1 && career.maxThreatUnlocked <= 10))
+        && (!('selectedThreatLevel' in career) || (career.selectedThreatLevel is int && career.selectedThreatLevel >= 1 && career.selectedThreatLevel <= 10))
+        && (!('selectedWeatherPreset' in career) || (career.selectedWeatherPreset is string && career.selectedWeatherPreset.size() <= 24));
+    }
+
+    function isValidPlayerSave(data) {
+      return data.keys().hasAll([
+          'uid',
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidCallsign(data.callsign)
+        && isValidClanTag(data.clanTag)
+        && data.highScore is int
+        && data.highScore >= 0
+        && data.highScore <= 100000000
+        && isValidCareerMap(data.career)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransferRecord(data, code) {
+      return data.keys().hasAll([
+          'code',
+          'ownerUid',
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'ownerUid',
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.code is string
+        && data.code == code
+        && isValidTransferCode(data.code)
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && isValidCallsign(data.callsign)
+        && isValidClanTag(data.clanTag)
+        && data.highScore is int
+        && data.highScore >= 0
+        && data.highScore <= 100000000
+        && isValidCareerMap(data.career)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerLogin(data) {
+      return data.keys().hasAll([
+          'uid',
+          'platform',
+          'host',
+          'loginCount',
+          'lastLoginAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'platform',
+          'host',
+          'loginCount',
+          'lastLoginAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.platform is string
+        && data.platform in ['APK', 'WEB']
+        && data.host is string
+        && data.host.size() >= 1
+        && data.host.size() <= 128
+        && data.loginCount is int
+        && data.loginCount >= 1
+        && data.loginCount <= 10000000
+        && data.lastLoginAt is timestamp;
+    }
+
+    // Public read-only release metadata for APK & Web update checker (zero PII, admin-managed)
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'app';
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Global Top 20 personal-best high score leaderboard (zero PII stored)
+    match /leaderboard/{playerId} {
+      allow get: if isValidId(playerId) && (resource == null || existing().isPublic == true);
+      allow list: if resource == null || existing().score >= 0;
+
+      allow create: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidLeaderboardEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidLeaderboardEntry(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign',
+          'clanTag',
+          'appVersion',
+          'wave',
+          'kills',
+          'score',
+          'mode',
+          'arena',
+          'skinId',
+          'platform',
+          'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().isPublic == existing().isPublic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().score >= existing().score;
+
+      allow delete: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+    }
+
+    // Daily Seeded Challenge leaderboard partitioned by UTC YYYY-MM-DD
+    match /daily_leaderboard/{dateKey}/entries/{playerId} {
+      allow get: if isValidDateKey(dateKey) && isValidId(playerId) && (resource == null || existing().isPublic == true);
+      allow list: if isValidDateKey(dateKey) && (resource == null || existing().score >= 0);
+
+      allow create: if isSignedIn()
+        && isValidDateKey(dateKey)
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidDailyLeaderboardEntry(incoming(), dateKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidDateKey(dateKey)
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidDailyLeaderboardEntry(incoming(), dateKey)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign',
+          'clanTag',
+          'appVersion',
+          'mutator',
+          'wave',
+          'kills',
+          'score',
+          'arena',
+          'skinId',
+          'platform',
+          'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().dateKey == existing().dateKey
+        && incoming().isPublic == existing().isPublic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().score >= existing().score;
+
+      allow delete: if isSignedIn()
+        && isValidDateKey(dateKey)
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+    }
+
+    // Cloud save career backup strictly scoped to the owner's anonymous Auth UID
+    match /players/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && playerId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerSave(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerSave(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+    }
+
+    // 6-character cross-device save transfer codes (lookup by exact code only, never listable)
+    match /transfer_codes/{code} {
+      allow get: if isSignedIn() && isValidTransferCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidTransferCode(code)
+        && isValidTransferRecord(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidTransferCode(code)
+        && existing().ownerUid == request.auth.uid
+        && isValidTransferRecord(incoming(), code)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign',
+          'clanTag',
+          'highScore',
+          'career',
+          'updatedAt'
+        ])
+        && incoming().code == existing().code
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn()
+        && isValidTransferCode(code)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Silent platform login tracker per anonymous Auth UID
+    match /player_logins/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && playerId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerLogin(incoming())
+        && incoming().loginCount == 1
+        && incoming().lastLoginAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerLogin(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'platform',
+          'host',
+          'loginCount',
+          'lastLoginAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().loginCount >= existing().loginCount
+        && incoming().lastLoginAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}
