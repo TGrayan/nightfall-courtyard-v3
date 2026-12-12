@@ -125,16 +125,48 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   };
 }
 
+export function getRecommendedGraphicsQuality(
+  viewportWidth: number,
+  maxTouchPoints = 0,
+): GraphicsQuality {
+  return isMobileDeviceViewport(viewportWidth, maxTouchPoints) ? 'medium' : 'high';
+}
+
 export function loadSettings(
   storage: StorageLike | null = getBrowserStorage(),
+  viewportOverride?: { width: number; maxTouchPoints?: number },
 ): GameSettings {
-  if (!storage) return sanitizeSettings(null);
+  const defaultWithDevice = (): GameSettings => {
+    const base = sanitizeSettings(null);
+    if (viewportOverride) {
+      return {
+        ...base,
+        graphicsQuality: getRecommendedGraphicsQuality(
+          viewportOverride.width,
+          viewportOverride.maxTouchPoints ?? 0,
+        ),
+      };
+    }
+    if (typeof window !== 'undefined') {
+      const touchPoints =
+        typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+      const isTouch = touchPoints > 0 || window.innerWidth < 900;
+      if (isTouch) {
+        return {
+          ...base,
+          graphicsQuality: 'medium',
+        };
+      }
+    }
+    return base;
+  };
+  if (!storage) return defaultWithDevice();
   try {
     const raw = storage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return sanitizeSettings(null);
+    if (!raw) return defaultWithDevice();
     return sanitizeSettings(JSON.parse(raw));
   } catch {
-    return sanitizeSettings(null);
+    return defaultWithDevice();
   }
 }
 
@@ -172,8 +204,8 @@ export function getEffectivePixelRatio(
   if (quality === 'medium') {
     return isMobile ? Math.min(safeDpr, 1.25) : Math.min(safeDpr, 1.5);
   }
-  // High quality clamps pixelRatio to max 1.5 on mobile, 2.0 on desktop
-  return isMobile ? Math.min(safeDpr, 1.5) : Math.min(safeDpr, 2);
+  // High quality strictly caps pixelRatio at 1.5 for locked 60 FPS
+  return Math.min(safeDpr, 1.5);
 }
 
 export function shouldEnableShadows(

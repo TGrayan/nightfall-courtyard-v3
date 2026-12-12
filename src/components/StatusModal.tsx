@@ -14,7 +14,7 @@ import { DRONE_SPECS } from '../game/drones';
 import { HudSnapshot } from '../game/types';
 import { WEATHER_PRESETS } from '../game/weather';
 import { shareOrDownloadBattleCard } from '../services/battleCard';
-import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
+import { AD_SCRAP_REWARD, ADS_ENABLED } from '../services/crazygames';
 
 interface StatusModalProps {
   hud: HudSnapshot;
@@ -396,7 +396,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           )}
 
           {isGameOver &&
-            IS_CRAZYGAMES &&
+            ADS_ENABLED &&
             !hud.hasUsedAdRevive &&
             !hud.extractedVictory &&
             hud.customGameOverTitle !== 'POWER CORE DESTROYED' && (
@@ -429,7 +429,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               </div>
             )}
 
-          {isGameOver && IS_CRAZYGAMES && (
+          {isGameOver && ADS_ENABLED && (
             <button
               type="button"
               data-testid="gameover-watch-ad-scrap-btn"

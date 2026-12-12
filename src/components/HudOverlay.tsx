@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Crosshair,
   Pause,
   PlaneTakeoff,
   Shield,
@@ -9,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   formatCompactWeaponAmmo,
@@ -57,6 +59,7 @@ interface HudOverlayProps {
   onNextWeapon: () => void;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleMute: () => void;
+  onToggleAutoFire?: () => void;
   onPause: () => void;
   onToggleUpgrades: () => void;
   onBuyUpgrade: (id: UpgradeId) => void;
@@ -79,23 +82,59 @@ const TOAST_TONE_STYLES: Record<
   emerald: {
     border: 'border-emerald-400/65',
     text: 'text-emerald-200',
-    bg: 'rgba(6, 24, 16, 0.78)',
+    bg: 'rgba(6, 24, 16, 0.86)',
   },
   amber: {
     border: 'border-amber-400/65',
     text: 'text-amber-200',
-    bg: 'rgba(16, 12, 6, 0.78)',
+    bg: 'rgba(18, 13, 6, 0.86)',
   },
   rose: {
     border: 'border-rose-400/75',
     text: 'text-rose-200',
-    bg: 'rgba(28, 8, 12, 0.8)',
+    bg: 'rgba(28, 8, 12, 0.88)',
   },
   cyan: {
     border: 'border-cyan-400/65',
     text: 'text-cyan-200',
-    bg: 'rgba(8, 18, 28, 0.78)',
+    bg: 'rgba(8, 18, 28, 0.86)',
   },
+};
+
+const WeaponSilhouetteIcon: React.FC<{ weaponId: WeaponId }> = ({ weaponId }) => {
+  if (weaponId === 'shotgun' || weaponId === 'flamethrower') {
+    return (
+      <svg viewBox="0 0 36 16" className="h-3.5 w-6 shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M2 7h27v2.5H19l-2 2.5h-5l1.5-2.5H8l-2 4.5H3l1.5-4.5H2V7zm27-0.5h5v2h-5v-2z" />
+      </svg>
+    );
+  }
+  if (weaponId === 'railgun' || weaponId === 'gauss_carbine' || weaponId === 'cryo_carbine') {
+    return (
+      <svg viewBox="0 0 36 16" className="h-3.5 w-6 shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M2 6h22v1.5h10v2H24V11h-6l-2 3.5h-3l1.5-3.5H8l-2 3.5H3L4.5 11H2V6z" />
+      </svg>
+    );
+  }
+  if (weaponId === 'pulse_katana') {
+    return (
+      <svg viewBox="0 0 36 16" className="h-3.5 w-6 shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M3 11l6-2.5 23-5-2 3.5-20 4.5-6 2.5L3 11z" />
+      </svg>
+    );
+  }
+  if (weaponId === 'pistol' || weaponId === 'twin9') {
+    return (
+      <svg viewBox="0 0 28 16" className="h-3.5 w-5 shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M4 5h18v3.5h-7l-2 6H9l2-6H4V5z" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 36 16" className="h-3.5 w-6 shrink-0" fill="currentColor" aria-hidden="true">
+      <path d="M2 6.5h26v2.2h6v1.6h-6v1.2h-8l-1.5 3.5h-3l1.2-3.5H11l-1.5 3.5H6.5L8 11.5H2v-5z" />
+    </svg>
+  );
 };
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
@@ -118,6 +157,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onEquipGadget,
   onNextWeapon,
   onToggleMute,
+  onToggleAutoFire,
   onPause,
   onToggleUpgrades,
   onBuyUpgrade,
@@ -192,6 +232,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     },
   );
   const toastStyle = activeToast ? TOAST_TONE_STYLES[activeToast.tone] : null;
+  const dashMaxCharges = Math.max(1, hud.dashMaxCharges || 2);
+  const dashCharges = Math.max(0, Math.min(dashMaxCharges, hud.dashCharges ?? 1));
+  const reloadCircumference = 2 * Math.PI * 22;
+  const reloadDashOffset =
+    reloadCircumference * (1 - Math.max(0, Math.min(1, hud.reloadProgress)));
+
+  const comboTierBorder =
+    hud.comboCount >= 20
+      ? 'border-cyan-400/80 text-cyan-200'
+      : hud.comboCount >= 10
+        ? 'border-rose-400/80 text-rose-200'
+        : 'border-amber-400/70 text-amber-300';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-2.5 pt-[max(10px,env(safe-area-inset-top))] pb-2.5 sm:p-5">
@@ -242,7 +294,108 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         />
       )}
 
-      {/* Floating Damage Numbers Layer */}
+      {/* Radial Reload Ring right around the player/crosshair */}
+      {hud.isReloading && hud.phase === 'playing' && !upgradesOpen && (
+        <div
+          aria-hidden="true"
+          data-testid="radial-reload-ring"
+          className="pointer-events-none fixed z-15 -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: `clamp(64px, ${Math.round(hud.playerScreenX)}px, calc(100vw - 64px))`,
+            top: `clamp(64px, ${Math.round(hud.playerScreenY - 12)}px, calc(100dvh - 64px))`,
+          }}
+        >
+          <svg viewBox="0 0 56 56" className="h-14 w-14">
+            <circle
+              cx="28"
+              cy="28"
+              r="22"
+              fill="rgba(8, 12, 20, 0.55)"
+              stroke="rgba(148, 163, 184, 0.3)"
+              strokeWidth="4"
+            />
+            <circle
+              cx="28"
+              cy="28"
+              r="22"
+              fill="none"
+              stroke="#fbbf24"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeDasharray={reloadCircumference}
+              strokeDashoffset={reloadDashOffset}
+              transform="rotate(-90 28 28)"
+            />
+            <text
+              x="28"
+              y="31"
+              textAnchor="middle"
+              className="font-mono-tabular fill-amber-200 text-[9px] font-extrabold"
+            >
+              {Math.round(hud.reloadProgress * 100)}%
+            </text>
+          </svg>
+        </div>
+      )}
+
+      {/* Directional Screen-Edge Arrows pointing to off-screen Bosses, Supply Drops, & Zombies */}
+      {hud.phase === 'playing' &&
+        !upgradesOpen &&
+        hud.offscreenIndicators.length > 0 && (
+          <div
+            aria-hidden="true"
+            data-testid="offscreen-indicators-layer"
+            className="pointer-events-none fixed inset-0 z-15 overflow-hidden"
+          >
+            {hud.offscreenIndicators.map((ind) => {
+              const color =
+                ind.kind === 'boss'
+                  ? '#f43f5e'
+                  : ind.kind === 'supply'
+                    ? '#fbbf24'
+                    : '#ef4444';
+              const sizeClass =
+                ind.kind === 'boss'
+                  ? 'h-6 w-6'
+                  : ind.kind === 'supply'
+                    ? 'h-5 w-5'
+                    : 'h-4 w-4';
+              return (
+                <div
+                  key={ind.id}
+                  data-testid={`offscreen-arrow-${ind.kind}`}
+                  className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+                  style={{
+                    left: `${ind.xPct}%`,
+                    top: `${ind.yPct}%`,
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={sizeClass}
+                    style={{
+                      transform: `rotate(${ind.angleDeg}deg)`,
+                      color,
+                    }}
+                    fill="currentColor"
+                  >
+                    <path d="M21 12L5 4l3.5 8L5 20l16-8z" />
+                  </svg>
+                  {(ind.kind === 'boss' || ind.kind === 'supply') && (
+                    <span
+                      className="font-mono-tabular mt-0.5 rounded bg-slate-950/85 px-1 text-[8px] font-extrabold uppercase"
+                      style={{ color }}
+                    >
+                      {ind.kind === 'boss' ? `BOSS ${ind.distance}m` : `DROP ${ind.distance}m`}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+      {/* Floating Damage Numbers Layer (White Normal, Yellow Crit, Cyan Cryo/Shield, Orange Burn) */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
@@ -255,10 +408,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           const customColor = d.blockedByArmor
             ? undefined
             : kind === 'crit'
-              ? '#F59E0B'
-              : kind === 'cryo' || kind === 'shield' || kind === 'execute'
-                ? '#22D3EE'
-                : undefined;
+              ? '#FACC15'
+              : kind === 'burn'
+                ? '#FB923C'
+                : kind === 'cryo' || kind === 'shield' || kind === 'execute'
+                  ? '#22D3EE'
+                  : undefined;
           return (
             <div
               key={d.id}
@@ -269,7 +424,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'text-lg font-extrabold text-rose-500'
                     : kind === 'crit' || kind === 'execute'
                       ? 'text-base font-extrabold'
-                      : kind === 'cryo' || kind === 'shield'
+                      : kind === 'cryo' || kind === 'shield' || kind === 'burn'
                         ? 'text-sm font-extrabold'
                         : 'text-sm text-white'
               }`}
@@ -289,11 +444,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Top HUD Row */}
       <div className="pointer-events-none relative z-30 flex items-start justify-between gap-1.5 sm:gap-3">
-        {/* Top-Left Column: Compact HP, Wave, Score, Next Rival + Upgrades + Left-Edge Combo */}
-        <div className="pointer-events-none flex flex-col items-start">
+        {/* Top-Left Column: Dark-Glass Vitals, Dash Charge Pips, Wave, Score, Scrap + Upgrades + Combo */}
+        <div className="pointer-events-none flex min-w-0 flex-col items-start">
           <div
-            className="pointer-events-none flex w-[154px] flex-col gap-1 rounded-xl border border-slate-700/70 px-2 py-1.5 sm:w-auto sm:min-w-[238px] sm:gap-1 sm:px-2.5 sm:py-1.5"
-            style={{ backgroundColor: 'rgba(10, 15, 24, 0.82)' }}
+            className="pointer-events-none flex w-[144px] flex-col gap-1 rounded-xl border border-slate-700/80 px-2 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] sm:w-auto sm:min-w-[248px] sm:px-3 sm:py-2"
+            style={{ backgroundColor: 'rgba(8, 12, 20, 0.86)' }}
           >
             <div className="flex items-center justify-between gap-1.5 sm:gap-3">
               <div className="flex items-baseline gap-1">
@@ -301,7 +456,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   HP
                 </span>
                 <span
-                  className={`font-mono-tabular text-xs font-bold sm:text-sm ${
+                  className={`font-mono-tabular text-xs font-extrabold sm:text-sm ${
                     lowHp ? 'text-red-400' : 'text-emerald-400'
                   }`}
                 >
@@ -320,7 +475,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-1 text-[10px] text-slate-300 sm:gap-1.5 sm:text-xs">
-                <span className="font-display text-xs font-bold tracking-wide text-amber-400 sm:text-sm">
+                <span className="font-display text-xs font-extrabold tracking-wide text-amber-400 sm:text-sm">
                   W{hud.wave}
                 </span>
                 <span aria-hidden="true" className="text-slate-600">
@@ -333,7 +488,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             {/* Health bar with delayed ghost damage bar */}
-            <div className="relative h-1.5 w-full overflow-hidden rounded-sm bg-slate-900 sm:h-2 sm:w-56">
+            <div className="relative h-2 w-full overflow-hidden rounded-sm bg-slate-900 sm:w-56">
               <div
                 className="absolute inset-y-0 left-0 bg-red-500/75"
                 style={{ width: `${ghostPct}%` }}
@@ -350,7 +505,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             {hud.overshield > 0 && (
               <div
                 data-testid="hud-overshield-bar"
-                className="relative h-1 w-full overflow-hidden rounded-sm bg-slate-900 sm:w-56"
+                className="relative h-1.5 w-full overflow-hidden rounded-sm bg-slate-900 sm:w-56"
               >
                 <div
                   className="absolute inset-y-0 left-0 bg-cyan-400 transition-[width] duration-100"
@@ -358,6 +513,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 />
               </div>
             )}
+
+            {/* Dash Charge Pips */}
+            <div
+              data-testid="dash-charge-pips"
+              className="flex items-center gap-1.5 pt-0.5"
+            >
+              <span className="flex items-center gap-0.5 text-[9px] font-extrabold tracking-wider text-cyan-300 uppercase">
+                <Zap className="h-2.5 w-2.5" />
+                <span>Dash</span>
+              </span>
+              <div className="flex flex-1 gap-1">
+                {Array.from({ length: dashMaxCharges }, (_, idx) => {
+                  const filled = idx < dashCharges;
+                  const recharging = idx === dashCharges;
+                  const pct = filled
+                    ? 100
+                    : recharging
+                      ? Math.round(hud.dashCooldownProgress * 100)
+                      : 0;
+                  return (
+                    <div
+                      key={idx}
+                      className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-slate-900"
+                    >
+                      <div
+                        className={`h-full transition-[width] duration-75 ${
+                          filled ? 'bg-cyan-400' : 'bg-cyan-500/45'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="flex items-center justify-between gap-1 text-[10px] sm:gap-2.5 sm:text-[11px]">
               <div className="flex items-baseline gap-1">
@@ -432,17 +622,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             onEquipGadget={onEquipGadget}
           />
 
-          {/* Compact Combo Pill tucked on far-left edge right below Upgrades */}
+          {/* Escalating Kill-Streak Combo Meter with Multiplier Pop */}
           {hud.comboCount >= 2 && !upgradesOpen && (
             <div
+              key={hud.comboCount}
               data-testid="combo-badge"
-              className="pointer-events-none mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/55 px-2.5 py-0.5 text-[9px] font-extrabold tracking-wider uppercase sm:text-[10px]"
-              style={{ backgroundColor: 'rgba(14, 16, 26, 0.84)' }}
+              className={`pointer-events-none mt-1.5 inline-flex items-center gap-2 rounded-xl border px-3 py-1 text-[10px] font-extrabold tracking-wider uppercase shadow-lg sm:text-xs ${comboTierBorder}`}
+              style={{ backgroundColor: 'rgba(10, 14, 24, 0.88)' }}
             >
-              <span className="font-mono-tabular text-amber-300">
-                {hud.comboCount}X • X{hud.comboMultiplier.toFixed(1)}
+              <span className="font-mono-tabular">
+                {hud.comboCount} STREAK · x{hud.comboMultiplier.toFixed(1)}
               </span>
-              <span className="h-1 w-7 overflow-hidden rounded-full bg-slate-900">
+              <span className="h-1.5 w-9 overflow-hidden rounded-full bg-slate-900">
                 <span
                   className="block h-full bg-amber-400 transition-[width] duration-75"
                   style={{ width: `${Math.round(hud.comboTimerRatio * 100)}%` }}
@@ -611,8 +802,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* Top-Right: Compact Single-Row Weapon + Ammo Readout + Mute & Pause */}
-        <div className="pointer-events-none flex flex-col items-end gap-1">
+        {/* Top-Right: Dark-Glass Weapon Icon + Ammo Readout + Mute & Pause (+ Mobile Auto-Fire Toggle below) */}
+        <div className="pointer-events-none flex shrink-0 flex-col items-end gap-1">
           <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
@@ -625,9 +816,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 }
                 e.currentTarget.blur();
               }}
-              className={`pointer-events-auto flex h-8 max-w-[144px] items-center gap-1 truncate rounded-xl border border-slate-700/75 px-2 text-[10px] font-extrabold tracking-wide whitespace-nowrap uppercase sm:h-10 sm:max-w-[230px] sm:px-3 sm:text-xs ${
+              className={`pointer-events-auto flex h-8 max-w-[136px] items-center gap-1 truncate rounded-xl border border-slate-700/80 px-2 text-[10px] font-extrabold tracking-wide whitespace-nowrap uppercase shadow-[0_6px_20px_rgba(0,0,0,0.4)] sm:h-10 sm:max-w-[250px] sm:gap-1.5 sm:px-3 sm:text-xs ${
                 unlockedWeapons.length > 1
-                  ? 'cursor-pointer hover:border-amber-400/70'
+                  ? 'cursor-pointer hover:border-amber-400/75'
                   : 'cursor-default'
               } ${
                 hud.rapidFireRemaining > 0
@@ -636,9 +827,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'text-amber-300'
                     : 'text-slate-100'
               }`}
-              style={{ backgroundColor: 'rgba(10, 15, 24, 0.84)' }}
+              style={{ backgroundColor: 'rgba(8, 12, 20, 0.86)' }}
             >
-              <span className="font-mono-tabular truncate">{compactWeaponText}</span>
+              <WeaponSilhouetteIcon weaponId={hud.activeWeapon} />
+              <span className="font-mono-tabular truncate">
+                {compactWeaponText.split(' • ')[0]}
+              </span>
+              <span className="font-mono-tabular shrink-0 text-amber-300">
+                • {compactWeaponText.split(' • ')[1] ?? ''}
+              </span>
             </button>
 
             <button
@@ -649,8 +846,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onToggleMute();
                 e.currentTarget.blur();
               }}
-              className="pointer-events-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-700/70 text-slate-200 hover:border-slate-500 sm:h-10 sm:w-10"
-              style={{ backgroundColor: 'rgba(10, 15, 24, 0.84)' }}
+              className="pointer-events-auto flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-700/80 text-slate-200 hover:border-slate-500 sm:h-10 sm:w-10"
+              style={{ backgroundColor: 'rgba(8, 12, 20, 0.86)' }}
             >
               {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
@@ -662,48 +859,80 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onPause();
                 e.currentTarget.blur();
               }}
-              className="pointer-events-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-700/70 text-slate-200 hover:border-slate-500 sm:h-10 sm:w-10"
-              style={{ backgroundColor: 'rgba(10, 15, 24, 0.84)' }}
+              className="pointer-events-auto flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-700/80 text-slate-200 hover:border-slate-500 sm:h-10 sm:w-10"
+              style={{ backgroundColor: 'rgba(8, 12, 20, 0.86)' }}
             >
               <Pause className="h-4 w-4" />
             </button>
           </div>
 
-          {hud.showFps && (
-            <span
-              data-testid="fps-counter"
-              className="font-mono-tabular hud-text-shadow pointer-events-none text-[9px] font-bold tracking-wider text-amber-300/90 uppercase"
-            >
-              {hud.fps} FPS
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {onToggleAutoFire && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-autofire-toggle"
+                aria-label={hud.autoFire ? 'Disable Auto-Fire' : 'Enable Auto-Fire'}
+                onClick={(e) => {
+                  onToggleAutoFire();
+                  e.currentTarget.blur();
+                }}
+                className={`pointer-events-auto flex h-6 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[9px] font-extrabold tracking-wider uppercase sm:hidden ${
+                  hud.autoFire
+                    ? 'border-amber-400/80 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700/80 bg-[#080c14]/90 text-slate-300'
+                }`}
+              >
+                <Crosshair className="h-3 w-3" />
+                <span>{hud.autoFire ? 'Auto-Fire ON' : 'Auto-Fire OFF'}</span>
+              </button>
+            )}
+
+            {hud.showFps && (
+              <span
+                data-testid="fps-counter"
+                className="font-mono-tabular hud-text-shadow pointer-events-none text-[9px] font-bold tracking-wider text-amber-300/90 uppercase"
+              >
+                {hud.fps} FPS
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Slim Top-Center Strip: Boss Health Bar, Siege Core, and Single Auto-Fading 1-Line Toast */}
-      <div className="pointer-events-none relative z-20 mt-1.5 mb-auto flex w-[min(360px,92vw)] flex-col items-center gap-1 self-center">
+      {/* Slim Top-Center Strip: Boss Health Bar (with Phase Markers), Siege Core, & Auto-Fading Toast */}
+      <div className="pointer-events-none relative z-20 mt-1.5 mb-auto flex w-[min(390px,92vw)] flex-col items-center gap-1.5 self-center">
         {hud.activeBoss && !upgradesOpen && (
           <div
             data-testid="boss-health-bar"
-            className="pointer-events-none relative flex h-6 max-h-6 w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-rose-500/70 px-2.5"
-            style={{ backgroundColor: 'rgba(16, 10, 18, 0.86)' }}
+            className="pointer-events-none relative flex h-7 max-h-7 w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-rose-500/75 px-3 shadow-[0_0_24px_rgba(244,63,94,0.28)]"
+            style={{ backgroundColor: 'rgba(16, 10, 18, 0.9)' }}
           >
             <div
-              className={`absolute inset-y-0 left-0 opacity-45 transition-[width] duration-100 ${
+              className={`absolute inset-y-0 left-0 opacity-50 transition-[width] duration-100 ${
                 hud.activeBoss.shielded
                   ? 'bg-cyan-400'
-                  : hud.activeBoss.phase === 2 || hud.activeBoss.phase2
+                  : hud.activeBoss.phase >= 2 || hud.activeBoss.phase2
                     ? 'bg-amber-500'
                     : 'bg-rose-500'
               }`}
               style={{ width: `${bossPct}%` }}
             />
+            {/* Explicit Phase Marker Notches at 33% and 66% */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-[33.3%] z-10 w-[2px] bg-slate-950/85"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-[66.6%] z-10 w-[2px] bg-slate-950/85"
+            />
             <div className="relative z-10 flex min-w-0 items-center gap-1.5">
-              <Skull className="h-3 w-3 shrink-0 text-rose-300" />
-              <span className="font-display truncate text-[10px] font-extrabold tracking-wider text-rose-200 uppercase sm:text-xs">
+              <Skull className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+              <span className="font-display truncate text-[10px] font-extrabold tracking-wider text-rose-100 uppercase sm:text-xs">
                 {hud.activeBoss.name}
               </span>
-              <span className="font-mono-tabular shrink-0 text-[9px] font-extrabold text-amber-300 uppercase">
+              <span className="font-mono-tabular shrink-0 rounded bg-slate-950/75 px-1 text-[9px] font-extrabold text-amber-300 uppercase">
                 {hud.activeBoss.shielded
                   ? `SHIELD ${hud.activeBoss.pylonsRemaining}P`
                   : `P${hud.activeBoss.phase}`}
@@ -760,12 +989,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        {/* Slim Contextual Zone Prompts (only while standing inside pad/generator) */}
+        {/* Slim Contextual Zone Prompts */}
         {hud.activePadPrompt && !upgradesOpen && (
           <div
             data-testid="tactical-pad-prompt"
             className="pointer-events-none relative flex h-6 max-h-6 w-56 items-center justify-between gap-2 overflow-hidden rounded-lg border border-amber-400/70 px-2.5 text-[9px] font-extrabold uppercase"
-            style={{ backgroundColor: 'rgba(12, 16, 26, 0.85)' }}
+            style={{ backgroundColor: 'rgba(12, 16, 26, 0.86)' }}
           >
             {hud.activePadPrompt.activeRemaining <= 0 && (
               <div
@@ -798,7 +1027,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <div
             data-testid="generator-capture-bar"
             className="pointer-events-none relative flex h-6 max-h-6 w-56 items-center justify-between gap-2 overflow-hidden rounded-lg border border-cyan-400/70 px-2.5 text-[9px] font-extrabold text-cyan-200 uppercase"
-            style={{ backgroundColor: 'rgba(9, 16, 28, 0.85)' }}
+            style={{ backgroundColor: 'rgba(9, 16, 28, 0.86)' }}
           >
             <div
               className="absolute inset-y-0 left-0 bg-cyan-400/35 transition-[width] duration-100"
@@ -925,6 +1154,33 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
       </div>
+
+      {/* Frictionless Wave 1-2 Auto-Fading In-World Control Hints (Desktop) */}
+      {hud.phase === 'playing' &&
+        !upgradesOpen &&
+        hud.onboardingHints.length > 0 && (
+          <div
+            data-testid="onboarding-hints-bar"
+            className="pointer-events-none hidden flex-wrap items-center justify-center gap-1.5 self-center pb-2 sm:flex"
+          >
+            {hud.onboardingHints.map((hint) => (
+              <div
+                key={hint.id}
+                data-testid={`onboarding-hint-${hint.id}`}
+                className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold tracking-wider uppercase transition-all duration-500 ${
+                  hint.completed
+                    ? 'scale-95 border-emerald-400/50 bg-emerald-950/60 text-emerald-300 opacity-30'
+                    : 'border-slate-700/85 bg-[#080c14]/88 text-slate-200 opacity-100'
+                }`}
+              >
+                <span className="font-mono-tabular rounded border border-amber-400/60 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-300">
+                  {hint.keyLabel}
+                </span>
+                <span>{hint.actionLabel}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
       {/* Bottom Touch Controls Row + Centered Tactical Mini Map */}
       <div className="pointer-events-none relative z-20 flex items-end justify-between pb-1">

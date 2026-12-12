@@ -593,3 +593,295 @@ export function createDirectionalSplatterTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createJerseyBarrierTextures(
+  maxAnisotropy: number,
+): TexturedSurfaceSet {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#47505d';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#888888';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#d4d4d4';
+  rCtx.fillRect(0, 0, size, size);
+
+  let seed = 8819;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Concrete aggregate pores & streaks
+  for (let i = 0; i < 1400; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 1 + rand() * 3;
+    const v = 56 + Math.floor(rand() * 36);
+    ctx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 8})`;
+    ctx.fillRect(x, y, w, w);
+    const bv = 90 + Math.floor(rand() * 75);
+    bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+    bCtx.fillRect(x, y, w, w);
+  }
+
+  // Top faded yellow/amber hazard paint stripe
+  ctx.fillStyle = 'rgba(217, 119, 6, 0.72)';
+  ctx.fillRect(0, 14, size, 28);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  for (let x = -size; x < size * 2; x += 38) {
+    ctx.beginPath();
+    ctx.moveTo(x, 14);
+    ctx.lineTo(x + 18, 14);
+    ctx.lineTo(x + 6, 42);
+    ctx.lineTo(x - 12, 42);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Damp rain streaks running down concrete
+  for (let s = 0; s < 14; s++) {
+    const sx = rand() * size;
+    const sw = 4 + rand() * 12;
+    const grad = ctx.createLinearGradient(sx, 0, sx, size);
+    grad.addColorStop(0, 'rgba(12, 16, 24, 0.38)');
+    grad.addColorStop(0.7, 'rgba(12, 16, 24, 0.16)');
+    grad.addColorStop(1, 'rgba(12, 16, 24, 0.5)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx, 0, sw, size);
+    rCtx.fillStyle = '#5e5e5e';
+    rCtx.fillRect(sx, 0, sw, size);
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+export function createShippingContainerTextures(
+  maxAnisotropy: number,
+  baseHex = '#2a3a4a',
+): TexturedSurfaceSet {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#9c9c9c';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Corrugated vertical ribs
+  for (let x = 0; x < size; x += 16) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(x, 0, 6, size);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(x + 8, 0, 5, size);
+
+    bCtx.fillStyle = '#d8d8d8';
+    bCtx.fillRect(x, 0, 7, size);
+    bCtx.fillStyle = '#2d2d2d';
+    bCtx.fillRect(x + 8, 0, 6, size);
+  }
+
+  // Rust patches & scratched lower edge
+  let seed = 5531;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 24; i++) {
+    const rx = rand() * size;
+    const ry = size * 0.45 + rand() * size * 0.55;
+    const rad = 10 + rand() * 24;
+    const rustGrad = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
+    rustGrad.addColorStop(0, 'rgba(124, 45, 18, 0.72)');
+    rustGrad.addColorStop(0.6, 'rgba(154, 52, 18, 0.35)');
+    rustGrad.addColorStop(1, 'rgba(124, 45, 18, 0)');
+    ctx.fillStyle = rustGrad;
+    ctx.beginPath();
+    ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    rCtx.fillStyle = '#e5e5e5';
+    rCtx.beginPath();
+    rCtx.arc(rx, ry, rad * 0.8, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  // Stenciled industrial code
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.58)';
+  ctx.font = 'bold 18px monospace';
+  ctx.fillText('NC-04 // HAZMAT', 22, 46);
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.75)';
+  ctx.fillRect(22, 54, 108, 4);
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+export function createVehicleBodyTextures(
+  maxAnisotropy: number,
+  baseHex = '#2c3e55',
+): TexturedSurfaceSet {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#5c5c5c';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Panel door seams
+  ctx.strokeStyle = 'rgba(8, 12, 20, 0.65)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, size - 20, size - 20);
+  ctx.beginPath();
+  ctx.moveTo(size * 0.5, 10);
+  ctx.lineTo(size * 0.5, size - 10);
+  ctx.stroke();
+
+  bCtx.strokeStyle = '#202020';
+  bCtx.lineWidth = 4;
+  bCtx.strokeRect(10, 10, size - 20, size - 20);
+
+  // Mud/grime splash along lower chassis
+  const grime = ctx.createLinearGradient(0, size * 0.58, 0, size);
+  grime.addColorStop(0, 'rgba(30, 24, 18, 0)');
+  grime.addColorStop(1, 'rgba(24, 20, 16, 0.72)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 0, size, size);
+
+  const rGrime = rCtx.createLinearGradient(0, size * 0.58, 0, size);
+  rGrime.addColorStop(0, 'rgba(210, 210, 210, 0)');
+  rGrime.addColorStop(1, 'rgba(230, 230, 230, 0.9)');
+  rCtx.fillStyle = rGrime;
+  rCtx.fillRect(0, 0, size, size);
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+export function createNeonSignTexture(
+  title: string,
+  accentHex: string,
+  subtitle = 'SECTOR 04',
+): THREE.CanvasTexture {
+  const width = 512;
+  const height = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark weathered housing
+  ctx.fillStyle = '#070b14';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle scanlines
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+  for (let y = 0; y < height; y += 6) {
+    ctx.fillRect(0, y, width, 2);
+  }
+
+  // Outer glowing frame
+  ctx.save();
+  ctx.strokeStyle = accentHex;
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 18;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(12, 12, width - 24, height - 24);
+
+  // Main neon typography
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 54px "Chakra Petch", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, width / 2, height * 0.44);
+
+  // Subtitle
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = accentHex;
+  ctx.font = '700 22px monospace';
+  ctx.fillText(subtitle, width / 2, height * 0.76);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

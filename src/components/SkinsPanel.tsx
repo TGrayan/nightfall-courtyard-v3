@@ -2,7 +2,7 @@ import React from 'react';
 import { Check, Clapperboard, Lock } from 'lucide-react';
 import { getSkinProgress, SKIN_ORDER, SKIN_SPECS } from '../game/career';
 import { CareerStats, SkinId } from '../game/types';
-import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
+import { AD_SCRAP_REWARD, ADS_ENABLED } from '../services/crazygames';
 
 interface SkinsPanelProps {
   career: CareerStats;
@@ -41,7 +41,7 @@ export const SkinsPanel: React.FC<SkinsPanelProps> = ({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {IS_CRAZYGAMES && (
+          {ADS_ENABLED && (
             <button
               type="button"
               data-testid="skins-watch-ad-scrap-btn"
@@ -66,7 +66,7 @@ export const SkinsPanel: React.FC<SkinsPanelProps> = ({
         </div>
       </div>
 
-      {IS_CRAZYGAMES && adNotice && (
+      {ADS_ENABLED && adNotice && (
         <div
           data-testid="skins-ad-notice"
           className={`mb-2 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${

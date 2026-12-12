@@ -1,6 +1,8 @@
 import { GamePhase } from '../game/types';
 
 export const IS_CRAZYGAMES = true;
+export const BASIC_LAUNCH = true;
+export const ADS_ENABLED = IS_CRAZYGAMES && !BASIC_LAUNCH;
 export const AD_SCRAP_REWARD = 200;
 export const MIDGAME_AD_EVERY_N_RESTARTS = 2;
 
@@ -49,12 +51,23 @@ declare global {
 
 export interface MidgameAdResult {
   shown: boolean;
-  reason: 'finished' | 'error' | 'cadence_skip' | 'sdk_unavailable' | 'busy';
+  reason:
+    | 'finished'
+    | 'error'
+    | 'cadence_skip'
+    | 'sdk_unavailable'
+    | 'busy'
+    | 'basic_launch_disabled';
 }
 
 export interface RewardedAdResult {
   rewarded: boolean;
-  reason: 'finished' | 'error' | 'sdk_unavailable' | 'busy';
+  reason:
+    | 'finished'
+    | 'error'
+    | 'sdk_unavailable'
+    | 'busy'
+    | 'basic_launch_disabled';
 }
 
 type AudioMuteListener = (muted: boolean) => void;
@@ -201,15 +214,29 @@ export function syncGameplayLifecycle(isActiveCombat: boolean): void {
   }
 }
 
+export function triggerHappytime(): void {
+  if (!IS_CRAZYGAMES || !sdkReady) return;
+  try {
+    getSdk()?.game?.happytime?.();
+  } catch {
+    // Graceful fallback if SDK blocked or unavailable
+  }
+}
+
 export function shouldShowMidgameAdOnPlayAgain(clickCount: number): boolean {
   return (
     clickCount > 0 && clickCount % MIDGAME_AD_EVERY_N_RESTARTS === 0
   );
 }
 
-export async function requestMidgameAd(): Promise<MidgameAdResult> {
+export async function requestMidgameAd(options?: {
+  ignoreBasicLaunch?: boolean;
+}): Promise<MidgameAdResult> {
   if (!IS_CRAZYGAMES) {
     return { shown: false, reason: 'sdk_unavailable' };
+  }
+  if (BASIC_LAUNCH && !options?.ignoreBasicLaunch) {
+    return { shown: false, reason: 'basic_launch_disabled' };
   }
   if (adInProgress) {
     return { shown: false, reason: 'busy' };
@@ -255,17 +282,27 @@ export async function requestMidgameAd(): Promise<MidgameAdResult> {
   });
 }
 
-export async function requestMidgameAdOnPlayAgain(): Promise<MidgameAdResult> {
+export async function requestMidgameAdOnPlayAgain(options?: {
+  ignoreBasicLaunch?: boolean;
+}): Promise<MidgameAdResult> {
+  if (BASIC_LAUNCH && !options?.ignoreBasicLaunch) {
+    return { shown: false, reason: 'basic_launch_disabled' };
+  }
   playAgainCount += 1;
   if (!shouldShowMidgameAdOnPlayAgain(playAgainCount)) {
     return { shown: false, reason: 'cadence_skip' };
   }
-  return requestMidgameAd();
+  return requestMidgameAd(options);
 }
 
-export async function requestRewardedAd(): Promise<RewardedAdResult> {
+export async function requestRewardedAd(options?: {
+  ignoreBasicLaunch?: boolean;
+}): Promise<RewardedAdResult> {
   if (!IS_CRAZYGAMES) {
     return { rewarded: false, reason: 'sdk_unavailable' };
+  }
+  if (BASIC_LAUNCH && !options?.ignoreBasicLaunch) {
+    return { rewarded: false, reason: 'basic_launch_disabled' };
   }
   if (adInProgress) {
     return { rewarded: false, reason: 'busy' };

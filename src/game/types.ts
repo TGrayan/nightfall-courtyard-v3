@@ -85,6 +85,8 @@ export type DailyMutatorId =
   | 'volatile_horde'
   | 'blackout_surge';
 
+export type PerkRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
 export type PerkId =
   | 'cryo_rounds'
   | 'storm_conductor'
@@ -96,7 +98,13 @@ export type PerkId =
   | 'shockwave_coil'
   | 'extended_drums'
   | 'critical_optics'
-  | 'dash_shockwave';
+  | 'dash_shockwave'
+  | 'ricochet_rounds'
+  | 'twin_barrels'
+  | 'explosive_reload'
+  | 'orbital_sawblade'
+  | 'execute_crits'
+  | 'adrenaline_dash';
 
 export type CursedPerkId =
   | 'cursed_glass_cannon'
@@ -132,6 +140,7 @@ export type DamageNumberKind =
   | 'normal'
   | 'crit'
   | 'cryo'
+  | 'burn'
   | 'shield'
   | 'weakpoint'
   | 'execute';
@@ -521,6 +530,33 @@ export interface NextRivalInfo {
   scoreToOvertake: number;
 }
 
+export type OffscreenIndicatorKind = 'zombie' | 'boss' | 'supply';
+
+export interface OffscreenIndicator {
+  id: string;
+  kind: OffscreenIndicatorKind;
+  xPct: number; // 0..100 viewport %
+  yPct: number; // 0..100 viewport %
+  angleDeg: number; // arrow rotation in degrees (0 = pointing right)
+  distance: number;
+}
+
+export interface OnboardingProgress {
+  moved: boolean;
+  fired: boolean;
+  dashed: boolean;
+  usedTactical: boolean;
+  usedUltimate: boolean;
+  reloaded: boolean;
+}
+
+export interface OnboardingHintItem {
+  id: keyof OnboardingProgress;
+  keyLabel: string;
+  actionLabel: string;
+  completed: boolean;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   hp: number;
@@ -632,5 +668,11 @@ export interface HudSnapshot {
   blackMarketOffers: BlackMarketOffer[];
   equippedChips: TacticalChipId[];
   overclockStacks: number;
+  dashCharges: number;
+  dashMaxCharges: number;
+  offscreenIndicators: OffscreenIndicator[];
+  onboardingHints: OnboardingHintItem[];
+  playerScreenX: number;
+  playerScreenY: number;
   minimap: MinimapSnapshot;
 }

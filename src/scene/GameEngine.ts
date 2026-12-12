@@ -122,7 +122,15 @@ import {
   PERK_SPECS,
   rollCursedPerkChoice,
   rollPerkDraftChoices,
+  SCRAP_REROLL_COST,
 } from '../game/perks';
+import {
+  createInitialOnboardingProgress,
+  getActiveOnboardingHints,
+  projectOffscreenIndicators,
+  WorldIndicatorTarget,
+} from '../game/tacticalHud';
+import { triggerHappytime } from '../services/crazygames';
 import { evaluateActiveSynergies } from '../game/synergies';
 import {
   TACTICAL_GEAR_SPECS,
@@ -321,9 +329,19 @@ import {
   createDirectionalSplatterTexture,
   createHazardChevronTexture,
   createLightPoolTexture,
+  createNeonSignTexture,
   createPlazaEmblemTexture,
   createSidewalkTexture,
 } from './textures';
+import {
+  ArenaShockPylon,
+  ArenaShockPylonManager,
+  DashAfterimagePool,
+  OrbitalSawbladeVisual,
+  PuddleRipplePool,
+  ScrapShardPool,
+  TitleDioramaController,
+} from './flagshipFx';
 
 interface ActiveZombie {
   id: number;
@@ -1177,6 +1195,20 @@ export class GameEngine {
   private hudEmitTimer = 0;
   private lastEmittedPhase: GamePhase | null = null;
 
+  // Flagship Overhaul Pooled FX, Interactive Pylons, Diorama & Onboarding
+  private puddleRipples!: PuddleRipplePool;
+  private dashAfterimages!: DashAfterimagePool;
+  private scrapShards!: ScrapShardPool;
+  private shockPylons!: ArenaShockPylonManager;
+  private orbitalSawblade!: OrbitalSawbladeVisual;
+  private titleDiorama!: TitleDioramaController;
+  private onboarding = createInitialOnboardingProgress();
+  private dashCharges = 2;
+  private dashAfterimageTimer = 0;
+  private adrenalineBuffTimer = 0;
+  private dioramaRippleTimer = 0;
+  private indicatorProjVec = new THREE.Vector3();
+
   // Input State
   private keys = new Set<string>();
   private mouseDown = false;
@@ -1237,6 +1269,13 @@ export class GameEngine {
     this.scene.environment = envTex;
     this.disposables.push(envTex);
     pmrem.dispose();
+
+    this.puddleRipples = new PuddleRipplePool(this.scene, 24);
+    this.dashAfterimages = new DashAfterimagePool(this.scene, 10);
+    this.scrapShards = new ScrapShardPool(this.scene, 48);
+    this.shockPylons = new ArenaShockPylonManager(this.scene);
+    this.orbitalSawblade = new OrbitalSawbladeVisual(this.scene);
+    this.titleDiorama = new TitleDioramaController(this.scene);
 
     this.buildArenaScene();
     this.buildPools();
@@ -1971,23 +2010,50 @@ export class GameEngine {
         }
 
         if (idx === 1 || idx === 2 || idx === 4) {
+          const signTex = createNeonSignTexture(
+            idx === 1 ? 'MED-BAY' : idx === 2 ? 'SAFE ZONE' : 'NIGHTFALL',
+            idx === 1 ? '#ef4444' : idx === 2 ? '#22d3ee' : '#f59e0b',
+            idx === 1 ? 'QUARANTINE 04' : idx === 2 ? 'EXTRACTION GATE' : 'COURTYARD OPS',
+          );
+          const signMat = new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissiveMap: signTex,
+            emissive: new THREE.Color(0xffffff),
+            emissiveIntensity: 1.55,
+            roughness: 0.35,
+            metalness: 0.4,
+          });
           const sign = new THREE.Mesh(
-            new THREE.BoxGeometry(3.8, 0.65, 0.22),
-            idx === 1 ? neonRedMat : neonCyanMat,
+            new THREE.BoxGeometry(5.6, 1.75, 0.28),
+            signMat,
           );
           sign.position.set(
             bx,
-            5.2,
-            bz + (bz < 0 ? bd / 2 + 0.15 : -bd / 2 - 0.15),
+            5.6,
+            bz + (bz < 0 ? bd / 2 + 0.18 : -bd / 2 - 0.18),
           );
           if (idx === 4) {
             sign.rotation.y = Math.PI / 2;
-            sign.position.set(bx + bw / 2 + 0.15, 5.4, bz);
+            sign.position.set(bx + bw / 2 + 0.18, 5.8, bz);
           }
           this.arenaGroup.add(sign);
         }
       });
     }
+
+    // Interactive Shootable Arena EMP Shock Pylons
+    const pylonR = Math.min(11.2, halfSize * 0.56);
+    const pylonCoords: Array<[number, number]> = [
+      [-pylonR, -pylonR * 0.45],
+      [pylonR, -pylonR * 0.45],
+      [0, pylonR * 0.85],
+    ];
+    this.shockPylons?.rebuild(
+      pylonCoords.map(([px, pz]) => {
+        const res = resolveArenaCollisions(px, pz, 0.9, this.getObstacles(), halfSize);
+        return [res.x, res.z];
+      }),
+    );
 
     // Arena Tactical Obstacles (Cars, Crates, Pillars, Pods, Tech Pillars, Streetlamps)
     let lampIdx = 0;
@@ -2440,8 +2506,13 @@ export class GameEngine {
   };
 
   private handleVisibilityChange = () => {
-    if (document.hidden) {
+    const hidden = document.hidden;
+    this.sound.setTabHidden(hidden);
+    if (hidden) {
       this.clearHeldInputs();
+      if (this.phase === 'playing' && !this.perkDraftChoices && !this.weaponDraftChoices) {
+        this.pauseGame();
+      }
     }
   };
 
@@ -2784,6 +2855,10 @@ export class GameEngine {
       : raw;
   }
 
+  private getMaxDashCharges(): number {
+    return this.hasPerk('adrenaline_dash') ? 3 : 2;
+  }
+
   public triggerDash(): void {
     if (
       this.phase !== 'playing' ||
@@ -2793,7 +2868,7 @@ export class GameEngine {
     ) {
       return;
     }
-    if (this.dashCooldownTimer > 0 || this.dashTimer > 0) return;
+    if (this.dashCharges <= 0 || this.dashTimer > 0) return;
 
     const moveVec = this.getDesiredMoveVector();
     if (moveVec.len > 0.1) {
@@ -2805,12 +2880,26 @@ export class GameEngine {
     }
     const dashMult = CLASS_SPECS[this.career.selectedClass].dashRangeMult ?? 1;
     this.dashTimer = DASH_DURATION * dashMult;
-    this.dashCooldownTimer = this.getEffectiveDashCooldown();
+    this.dashCharges = Math.max(0, this.dashCharges - 1);
+    if (this.dashCooldownTimer <= 0) {
+      this.dashCooldownTimer = this.getEffectiveDashCooldown();
+    }
+    this.dashAfterimageTimer = 0;
+    if (this.hasPerk('adrenaline_dash')) {
+      this.adrenalineBuffTimer = 2.5;
+    }
+    this.onboarding.dashed = true;
     this.invulnTimer = Math.max(this.invulnTimer, this.dashTimer + 0.08);
     this.executedDashIds.clear();
     hapticDash();
     this.sound.playDash();
     this.spawnSkinDashTrail();
+    this.dashAfterimages?.spawn(
+      this.playerX,
+      this.playerZ,
+      this.playerAimAngle,
+      this.hasPerk('adrenaline_dash') ? 0xf59e0b : 0x38bdf8,
+    );
 
     if (this.career.selectedClass === 'chrono_strider') {
       if (this.holoDecoys.length >= 2) {
@@ -2868,6 +2957,7 @@ export class GameEngine {
     const magSize = this.getWeaponMagSize(state.id);
     if (!canStartReload(state, magSize)) return;
 
+    this.onboarding.reloaded = true;
     this.isReloading = true;
     this.reloadTimer = this.getEffectiveReloadDuration(state.id);
     this.sound.playReloadStart();
@@ -2917,6 +3007,7 @@ export class GameEngine {
 
     const gadgetId = this.equippedGadget;
     const spec = GADGET_SPECS[gadgetId];
+    this.onboarding.usedTactical = true;
     this.gadgetCharges = Math.max(0, this.gadgetCharges - 1);
     if (this.gadgetCooldownTimer <= 0) {
       this.gadgetCooldownTimer = this.getEffectiveGadgetCooldown();
@@ -3179,6 +3270,7 @@ export class GameEngine {
 
     const classId = this.career.selectedClass;
     const spec = ULTIMATE_SPECS[classId];
+    this.onboarding.usedUltimate = true;
     this.ultimateCharge = 0;
     this.ultimateActiveTimer = spec.durationSec;
     hapticUltimate();
@@ -3377,6 +3469,7 @@ export class GameEngine {
     if (!spec || this.classTacticalCooldownTimer > 0) return;
 
     const chipMods = computeChipModifiers(this.career.equippedChips);
+    this.onboarding.usedTactical = true;
     this.classTacticalCooldownTimer = spec.cooldownSec * chipMods.abilityCooldownMult;
     this.classTacticalActiveTimer = spec.durationSec;
 
@@ -3682,14 +3775,18 @@ export class GameEngine {
   }
 
   public rerollPerkDraft(): void {
-    if (
-      this.phase !== 'playing' ||
-      !this.perkDraftChoices ||
-      this.perkRerollsRemaining <= 0
-    ) {
+    if (this.phase !== 'playing' || !this.perkDraftChoices) {
       return;
     }
-    this.perkRerollsRemaining -= 1;
+    let spentScrap = false;
+    if (this.perkRerollsRemaining > 0) {
+      this.perkRerollsRemaining -= 1;
+    } else if (this.inRunScrap >= SCRAP_REROLL_COST) {
+      this.inRunScrap -= SCRAP_REROLL_COST;
+      spentScrap = true;
+    } else {
+      return;
+    }
     const draftRng =
       this.mode === 'daily' && this.dailyDateKey
         ? createSeededRng(
@@ -3698,8 +3795,10 @@ export class GameEngine {
         : Math.random;
     this.perkDraftChoices = rollPerkDraftChoices(this.ownedPerks, draftRng);
     this.cursedDraftChoice = rollCursedPerkChoice(this.ownedCursedPerks, draftRng);
-    this.sound.playReloadStart();
-    this.pickupToast = `PERKS REROLLED (${this.perkRerollsRemaining} LEFT)`;
+    this.sound.playUiClick();
+    this.pickupToast = spentScrap
+      ? `PERKS REROLLED (-${SCRAP_REROLL_COST} SCRAP)`
+      : `PERKS REROLLED (${this.perkRerollsRemaining} LEFT)`;
     this.pickupToastTimer = 1.6;
     this.persistCurrentProgress(true);
     this.emitHudSnapshot(true);
@@ -3734,6 +3833,9 @@ export class GameEngine {
       }
     } else if (perkId === 'uv_overdrive') {
       this.applyClassFlashlightVisuals();
+    } else if (perkId === 'adrenaline_dash') {
+      this.dashCharges = this.getMaxDashCharges();
+      this.dashCooldownTimer = 0;
     }
 
     this.evaluateEvolutions();
@@ -3953,9 +4055,9 @@ export class GameEngine {
               Math.max(1, this.viewportW),
               Math.max(1, this.viewportH),
             ),
-            0.24,
-            0.42,
-            0.9,
+            0.38,
+            0.48,
+            0.8,
           );
           this.composer.addPass(this.bloomPass);
           this.composer.addPass(new OutputPass());
@@ -4247,6 +4349,7 @@ export class GameEngine {
     this.blackMarketDrone = null;
 
     const shouldDraftPerk =
+      this.wave === 1 ||
       this.wave % 2 === 0 ||
       this.wavePlan.isBossWave ||
       this.mode === 'boss_rush';
@@ -4259,6 +4362,7 @@ export class GameEngine {
           : Math.random;
       this.perkDraftChoices = rollPerkDraftChoices(this.ownedPerks, draftRng);
       this.cursedDraftChoice = rollCursedPerkChoice(this.ownedCursedPerks, draftRng);
+      this.sound.playPerkFanfare();
       this.uiSimulationPaused = true;
       this.clearHeldInputs();
       this.persistCurrentProgress(true);
@@ -4280,10 +4384,12 @@ export class GameEngine {
     this.pickupToastTimer = 2.6;
     this.sound.playDash();
 
-    const shouldDraftPerk = this.wave % 2 === 0 || this.wavePlan.isBossWave;
+    const shouldDraftPerk =
+      this.wave === 1 || this.wave % 2 === 0 || this.wavePlan.isBossWave;
     if (shouldDraftPerk) {
       this.perkDraftChoices = rollPerkDraftChoices(this.ownedPerks, Math.random);
       this.cursedDraftChoice = rollCursedPerkChoice(this.ownedCursedPerks, Math.random);
+      this.sound.playPerkFanfare();
       this.uiSimulationPaused = true;
       this.clearHeldInputs();
       this.persistCurrentProgress(true);
@@ -4450,6 +4556,7 @@ export class GameEngine {
         ? 0.7
         : 1;
     const curseMult = this.hasCursedPerk('cursed_overclocked_legs') ? 0.65 : 1;
+    const adrenalineMult = this.hasPerk('adrenaline_dash') ? 0.78 : 1;
     return (
       DASH_COOLDOWN *
       getDashCooldownMultiplier(this.upgradeLevels) *
@@ -4458,7 +4565,8 @@ export class GameEngine {
       CLASS_SPECS[this.career.selectedClass].dashCooldownMult *
       dailyMult *
       weeklyMult *
-      curseMult
+      curseMult *
+      adrenalineMult
     );
   }
 
@@ -4623,6 +4731,12 @@ export class GameEngine {
     this.orbitalBeamRemaining = 0;
     this.orbitalBeamTickTimer = 0;
     this.bossKillCamTimer = 0;
+    this.onboarding = createInitialOnboardingProgress();
+    this.dashCharges = 2;
+    this.dashAfterimageTimer = 0;
+    this.adrenalineBuffTimer = 0;
+    this.dashAfterimages?.clear();
+    this.scrapShards?.clear();
     this.blackMarketSpawnedWave = 0;
     this.skinTrailStepTimer = 0;
 
@@ -5354,6 +5468,16 @@ export class GameEngine {
   private setPhase(next: GamePhase): void {
     this.phase = next;
     document.body.dataset.state = next;
+    if (this.titleDiorama && this.shadowTex) {
+      const showDiorama = next === 'title' && !this.skinPreviewActive;
+      this.titleDiorama.setActive(showDiorama, this.shadowTex);
+      if (next === 'title' && !this.skinPreviewActive && this.weatherKind === 'clear') {
+        this.applyWeatherImmediate('rain');
+      }
+      if (this.playerRig) {
+        this.playerRig.root.visible = !showDiorama;
+      }
+    }
   }
 
   private clearEntities(): void {
@@ -5678,6 +5802,7 @@ export class GameEngine {
 
   private updateTitleCamera(dt: number): void {
     if (this.skinPreviewActive) {
+      this.titleDiorama?.setActive(false, this.shadowTex);
       this.skinPreviewRotation += dt * 0.82;
       this.playerRig.root.position.set(0, 0, 0);
       this.playerRig.root.rotation.y = this.skinPreviewRotation;
@@ -5689,14 +5814,38 @@ export class GameEngine {
       this.laserDot.visible = false;
       return;
     }
-    this.titleOrbitAngle += dt * 0.16;
-    const radius = 14.2;
+
+    if (this.titleDiorama && this.shadowTex) {
+      this.titleDiorama.setActive(true, this.shadowTex);
+      this.playerRig.root.visible = false;
+      this.titleDiorama.update(dt, {
+        spawnTracer: (x, y, z, angle, dist, color) =>
+          this.spawnTracer(x, y, z, angle, dist, color),
+        spawnSparks: (x, y, z, count, color, speed) =>
+          this.spawnBurstParticles(x, y, z, count, color, speed),
+        spawnFlashRing: (x, z, radius, color, dur) =>
+          this.spawnFlashRing(x, z, radius, color, dur),
+      });
+    }
+
+    this.dioramaRippleTimer -= dt;
+    if (this.dioramaRippleTimer <= 0) {
+      this.dioramaRippleTimer = 0.14;
+      this.puddleRipples?.spawn(
+        (Math.random() * 2 - 1) * 14,
+        (Math.random() * 2 - 1) * 14,
+        0x7dd3fc,
+      );
+    }
+
+    this.titleOrbitAngle += dt * 0.14;
+    const radius = 13.8;
     this.camera.position.set(
       Math.cos(this.titleOrbitAngle) * radius,
-      10.2,
+      9.4 + Math.sin(this.titleOrbitAngle * 0.7) * 0.8,
       Math.sin(this.titleOrbitAngle) * radius,
     );
-    this.camera.lookAt(0, 0.8, 0);
+    this.camera.lookAt(0, 0.9, 0);
     this.laserBeam.visible = false;
     this.laserDot.visible = false;
   }
@@ -5704,8 +5853,22 @@ export class GameEngine {
   private updatePlaying(dt: number): void {
     // Timers
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    if (this.dashCooldownTimer > 0) {
-      this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
+    if (this.adrenalineBuffTimer > 0) {
+      this.adrenalineBuffTimer = Math.max(0, this.adrenalineBuffTimer - dt);
+    }
+    const maxDashCharges = this.getMaxDashCharges();
+    if (this.dashCharges < maxDashCharges) {
+      if (this.dashCooldownTimer > 0) {
+        this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
+      }
+      if (this.dashCooldownTimer <= 0) {
+        this.dashCharges = Math.min(maxDashCharges, this.dashCharges + 1);
+        if (this.dashCharges < maxDashCharges) {
+          this.dashCooldownTimer = this.getEffectiveDashCooldown();
+        }
+      }
+    } else {
+      this.dashCooldownTimer = 0;
     }
     if (this.gearCooldownTimer > 0) {
       this.gearCooldownTimer = Math.max(0, this.gearCooldownTimer - dt);
@@ -5874,6 +6037,26 @@ export class GameEngine {
         const state = this.getActiveWeaponState();
         completeReload(state, this.getWeaponMagSize(state.id));
         this.sound.playReloadComplete();
+        if (this.hasPerk('explosive_reload')) {
+          const novaR = 4.8;
+          const novaDmg = Math.round(78 * this.getEffectiveDamageMultiplier());
+          this.spawnFlashRing(this.playerX, this.playerZ, novaR, 0xf97316, 0.36);
+          this.spawnBurstParticles(this.playerX, 0.9, this.playerZ, 20, 0xfb923c, 7.6);
+          this.sound.playGearExplosion();
+          this.trauma = Math.min(1.0, this.trauma + 0.32);
+          for (let i = this.zombies.length - 1; i >= 0; i--) {
+            const z = this.zombies[i];
+            if (z.dying) continue;
+            const dx = z.x - this.playerX;
+            const dz = z.z - this.playerZ;
+            const dist = Math.hypot(dx, dz) || 0.001;
+            if (dist <= novaR + z.radius) {
+              z.burnTimer = Math.max(z.burnTimer, 2.4);
+              z.burnDps = Math.max(z.burnDps, 20);
+              this.damageZombie(z, novaDmg, false, dx / dist, dz / dist, 11, true, 'burn', 'NOVA');
+            }
+          }
+        }
         this.emitHudSnapshot(true);
       }
     }
@@ -5885,13 +6068,61 @@ export class GameEngine {
       this.dashTimer -= dt;
       this.playerX += this.dashDirX * DASH_SPEED * dt;
       this.playerZ += this.dashDirZ * DASH_SPEED * dt;
+      this.dashAfterimageTimer -= dt;
+      if (this.dashAfterimageTimer <= 0) {
+        this.dashAfterimageTimer = 0.045;
+        this.dashAfterimages?.spawn(
+          this.playerX,
+          this.playerZ,
+          this.playerAimAngle,
+          this.hasPerk('adrenaline_dash') ? 0xf59e0b : 0x38bdf8,
+        );
+        this.spawnBurstParticles(this.playerX, 0.16, this.playerZ, 3, 0x38bdf8, 2.4);
+      }
       moveMag = 1;
     } else {
       const move = this.getDesiredMoveVector();
       moveMag = move.len;
+      if (moveMag > 0.12) {
+        this.onboarding.moved = true;
+      }
       this.playerX += move.x * moveSpeed * move.len * dt;
       this.playerZ += move.z * moveSpeed * move.len * dt;
     }
+
+    // Update Orbital Sawblade Drone slicing & Magnetic Scrap Shard vacuuming
+    const sawActive = this.hasPerk('orbital_sawblade');
+    this.orbitalSawblade?.update(dt, sawActive, this.playerX, this.playerZ);
+    if (sawActive && this.orbitalSawblade) {
+      const sawX = this.orbitalSawblade.worldX;
+      const sawZ = this.orbitalSawblade.worldZ;
+      const sawDmg = Math.round(44 * this.getEffectiveDamageMultiplier());
+      for (let i = this.zombies.length - 1; i >= 0; i--) {
+        const z = this.zombies[i];
+        if (z.dying || this.orbitalSawblade.hitCooldowns.has(z.id)) continue;
+        const dx = z.x - sawX;
+        const dz = z.z - sawZ;
+        const dist = Math.hypot(dx, dz) || 0.001;
+        if (dist <= 0.72 + z.radius) {
+          this.orbitalSawblade.hitCooldowns.set(z.id, 0.34);
+          this.spawnBurstParticles(z.x, 0.9, z.z, 6, 0xfbbf24, 5.4);
+          this.damageZombie(z, sawDmg, false, dx / dist, dz / dist, 3.8, true);
+        }
+      }
+    }
+
+    const scrapMagnetR =
+      this.career.equippedDrone === 'scrap_magnet' ? 9.5 : 5.4;
+    this.scrapShards?.update(
+      dt,
+      this.playerX,
+      this.playerZ,
+      scrapMagnetR,
+      (val, streak) => {
+        this.inRunScrap += val;
+        this.sound.playScrapPickup(streak);
+      },
+    );
 
     const resolved = resolveArenaCollisions(
       this.playerX,
@@ -6432,6 +6663,60 @@ export class GameEngine {
     }
   }
 
+  private detonateArenaShockPylon(pylon: ArenaShockPylon): void {
+    if (!pylon.charged || !this.shockPylons) return;
+    this.shockPylons.trigger(pylon);
+    const blastR = 7.6;
+    this.sound.playEmpZap();
+    this.hitstopTimer = Math.max(this.hitstopTimer, 0.022);
+    this.trauma = Math.min(1.0, this.trauma + 0.45);
+    this.spawnFlashRing(pylon.x, pylon.z, blastR, 0x38bdf8, 0.4);
+    this.spawnBurstParticles(pylon.x, 1.4, pylon.z, 26, 0x38bdf8, 9.2);
+    this.pickupToast = 'EMP SHOCK PYLON DISCHARGED · HORDE STUNNED';
+    this.pickupToastTimer = 2.0;
+
+    const dmg = Math.round(145 * this.getEffectiveDamageMultiplier());
+    for (let j = this.zombies.length - 1; j >= 0; j--) {
+      const z = this.zombies[j];
+      if (z.dying) continue;
+      const dx = z.x - pylon.x;
+      const dz = z.z - pylon.z;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      if (dist <= blastR + z.radius) {
+        this.spawnTracer(
+          pylon.x,
+          1.75,
+          pylon.z,
+          Math.atan2(dx, dz),
+          dist,
+          0x38bdf8,
+        );
+        if (z.juggernautArmorIntact) {
+          z.juggernautArmorIntact = false;
+        }
+        if (canApplyHardCc(z.ccImmunityTimer, z.affixes)) {
+          z.cryoFreezeTimer = Math.max(
+            z.cryoFreezeTimer,
+            z.kind === 'boss' ? 0.9 : 2.4,
+          );
+          z.cryoTimer = Math.max(z.cryoTimer, 3.6);
+        }
+        const falloff = Math.max(0.55, 1 - (dist / (blastR + 1)) * 0.45);
+        this.damageZombie(
+          z,
+          Math.round(dmg * falloff),
+          true,
+          dx / dist,
+          dz / dist,
+          6.0,
+          true,
+          'shield',
+          'EMP',
+        );
+      }
+    }
+  }
+
   private damageDestructiblePod(
     obs: ActiveRuntimeObstacle,
     dmg: number,
@@ -6610,14 +6895,17 @@ export class GameEngine {
     }
 
     const overchargeMult = this.overchargeTimer > 0 ? 0.8 : 1;
+    const adrenalineRofMult = this.adrenalineBuffTimer > 0 ? 0.8 : 1;
     const overclockRateDiv = 1 + this.overclockStacks * 0.15;
+    this.onboarding.fired = true;
     this.fireCooldown =
       ((isMinigun
         ? 0.075
         : getEffectiveFireInterval(state.id, this.rapidFireRemaining, this.vulcanSpinUp) *
           getFireRateMultiplier(this.upgradeLevels) *
           (reconOverclock ? 0.72 : 1)) *
-        overchargeMult) /
+        overchargeMult *
+        adrenalineRofMult) /
       overclockRateDiv;
     this.recoilOffset = Math.min(0.18, this.recoilOffset + 0.085);
     const shake = isMinigun ? 0.08 : spec.screenShake;
@@ -6716,6 +7004,7 @@ export class GameEngine {
     const critChance =
       0.16 +
       (this.hasPerk('critical_optics') ? 0.14 : 0) +
+      (this.hasPerk('execute_crits') ? 0.08 : 0) +
       techBonuses.critChanceBonus;
     const critMult =
       (this.hasPerk('critical_optics') ? 2.1 : 1.5) +
@@ -6884,8 +7173,13 @@ export class GameEngine {
     // Standard hitscan / piercing / beam fire
     this.spawnShellCasing(muzzleX, muzzleZ, this.playerAimAngle);
 
-    const pellets = isMinigun ? 1 : isDragonsBreath ? 10 : spec.pellets;
-    const spreadRad = isMinigun ? 0.09 : isDragonsBreath ? 0.34 : spec.spreadRad;
+    const basePellets = isMinigun ? 1 : isDragonsBreath ? 10 : spec.pellets;
+    const pellets = basePellets + (this.hasPerk('twin_barrels') ? 1 : 0);
+    const spreadRad = isMinigun
+      ? 0.09
+      : isDragonsBreath
+        ? 0.34
+        : Math.max(spec.spreadRad, this.hasPerk('twin_barrels') ? 0.045 : 0);
     const range = isMinigun ? 24 : spec.range;
 
     let pierceLimit = isMinigun
@@ -6924,7 +7218,7 @@ export class GameEngine {
         halfSize,
       );
 
-      // Check explosive barrels, cryo canisters & boss power pylons along shot ray
+      // Check explosive barrels, cryo canisters, arena EMP shock pylons & boss power pylons along shot ray
       let hitBarrel: ActiveBarrel | null = null;
       let hitBarrelDist = wallDist;
       for (let b = 0; b < this.barrels.length; b++) {
@@ -6967,10 +7261,32 @@ export class GameEngine {
         }
       }
 
+      let hitShockPylon: ArenaShockPylon | null = null;
+      let hitShockDist = hitCryoDist;
+      const arenaPylons = this.shockPylons?.pylons ?? [];
+      for (let sp = 0; sp < arenaPylons.length; sp++) {
+        const spylon = arenaPylons[sp];
+        if (!spylon.charged) continue;
+        const spd = raycastCircleDistance(
+          muzzleX,
+          muzzleZ,
+          dirX,
+          dirZ,
+          hitShockDist,
+          spylon.x,
+          spylon.z,
+          0.62,
+        );
+        if (spd !== null && spd < hitShockDist) {
+          hitShockDist = spd;
+          hitShockPylon = spylon;
+        }
+      }
+
       let hitPylon: ActiveBossPylon | null = null;
-      let hitPylonDist = hitCryoDist;
-      for (let p = 0; p < this.bossPylons.length; p++) {
-        const pylon = this.bossPylons[p];
+      let hitPylonDist = hitShockDist;
+      for (let bp = 0; bp < this.bossPylons.length; bp++) {
+        const pylon = this.bossPylons[bp];
         const pd = raycastCircleDistance(
           muzzleX,
           muzzleZ,
@@ -6987,7 +7303,7 @@ export class GameEngine {
         }
       }
 
-      const maxPropDist = Math.min(hitBarrelDist, hitCryoDist, hitPylonDist);
+      const maxPropDist = Math.min(hitBarrelDist, hitCryoDist, hitShockDist, hitPylonDist);
       const hits: Array<{ z: ActiveZombie; dist: number }> = [];
       for (let i = 0; i < this.zombies.length; i++) {
         const z = this.zombies[i];
@@ -7005,6 +7321,12 @@ export class GameEngine {
         if (d !== null && d < maxPropDist) {
           hits.push({ z, dist: d });
         }
+      }
+
+      if (hitShockPylon && (hits.length === 0 || hitShockDist < hits[0].dist)) {
+        this.spawnTracer(muzzleX, 0.94, muzzleZ, angle, hitShockDist, 0x38bdf8);
+        this.detonateArenaShockPylon(hitShockPylon);
+        continue;
       }
 
       if (hitPylon && (hits.length === 0 || hitPylonDist < hits[0].dist)) {
@@ -7109,18 +7431,54 @@ export class GameEngine {
           }
 
           hit.z.lastHitWeaponId = isMinigun ? undefined : state.id;
+          const executeCrit =
+            isCrit &&
+            this.hasPerk('execute_crits') &&
+            hit.z.kind !== 'boss' &&
+            hit.z.hp / Math.max(1, hit.z.maxHp) <= 0.22;
+          const finalShotDmg = executeCrit ? Math.max(dmg, Math.ceil(hit.z.hp) + 5) : dmg;
           const killed = this.damageZombie(
             hit.z,
-            dmg,
+            finalShotDmg,
             isCrit,
             dirX,
             dirZ,
             isMinigun ? 2.8 : spec.knockback,
-            armorBypass,
-            undefined,
-            juggShatterLabel,
+            armorBypass || executeCrit,
+            executeCrit ? 'execute' : undefined,
+            executeCrit ? 'EXEC' : juggShatterLabel,
           );
           if (killed) killedAny = true;
+
+          if (this.hasPerk('ricochet_rounds')) {
+            let bounceTarget: ActiveZombie | null = null;
+            let bestDist = 7.5;
+            for (let rz = 0; rz < this.zombies.length; rz++) {
+              const cand = this.zombies[rz];
+              if (cand.dying || cand.id === hit.z.id) continue;
+              const rd = Math.hypot(cand.x - hitX, cand.z - hitZ);
+              if (rd < bestDist) {
+                bestDist = rd;
+                bounceTarget = cand;
+              }
+            }
+            if (bounceTarget) {
+              const rdx = bounceTarget.x - hitX;
+              const rdz = bounceTarget.z - hitZ;
+              const rDist = Math.hypot(rdx, rdz) || 0.001;
+              const rAngle = Math.atan2(-rdx, -rdz);
+              this.spawnTracer(hitX, 0.94, hitZ, rAngle, rDist, 0x22d3ee);
+              this.damageZombie(
+                bounceTarget,
+                Math.max(4, Math.round(dmg * 0.75)),
+                false,
+                rdx / rDist,
+                rdz / rDist,
+                2.2,
+                false,
+              );
+            }
+          }
 
           if (isPhantomEnforcers && !hit.z.dying) {
             this.triggerChainLightning(hit.z, Math.round(dmg * 0.72), 3, 0x22d3ee);
@@ -7469,10 +7827,16 @@ export class GameEngine {
       const scrapMult =
         this.bloodMoonRemaining > 0 || this.mode === 'blackout' ? 2 : 1;
       const chipMods = computeChipModifiers(this.career.equippedChips);
-      this.inRunScrap += Math.max(
+      const totalScrapDrop = Math.max(
         1,
         Math.round(baseScrapDrop * scrapMult * (1 + chipMods.scrapMultBonus)),
       );
+      const instantScrap = Math.floor(totalScrapDrop * 0.4);
+      const shardScrap = Math.max(1, totalScrapDrop - instantScrap);
+      if (instantScrap > 0) {
+        this.inRunScrap += instantScrap;
+      }
+      this.scrapShards?.spawnBurst(z.x, z.z, shardScrap);
 
       this.kills += 1;
       this.killsTowardNextUp += 1;
@@ -7579,6 +7943,7 @@ export class GameEngine {
         this.bossKillCamX = z.x;
         this.bossKillCamZ = z.z;
         this.sound.playBossKillCam();
+        triggerHappytime();
         this.spawnFlashRing(z.x, z.z, 8.5, 0xfbbf24, 0.55);
         this.pickupToast = `BOSS DEFEATED · +${BOSS_KILL_UP_BONUS} UP`;
         this.pickupToastTimer = 2.6;
@@ -7681,8 +8046,12 @@ export class GameEngine {
           Math.round(this.score),
         );
         if (this.score > this.highScore) {
+          const wasNewRecord = this.isNewHighScore;
           this.highScore = saveHighScore(this.score);
           this.isNewHighScore = true;
+          if (!wasNewRecord) {
+            triggerHappytime();
+          }
         }
         this.checkCareerSkinUnlocks();
         this.career = saveCareerStats(this.career);
@@ -7797,14 +8166,21 @@ export class GameEngine {
 
     const odTier = getOverdriveTier(this.wave);
     const odLabel = odTier > 0 ? ` · OVERDRIVE TIER ${odTier}` : '';
-    this.waveBanner = isBossWaveNumber(this.wave, this.mode)
+    const isBoss = isBossWaveNumber(this.wave, this.mode);
+    this.waveBanner = isBoss
       ? `BOSS WAVE ${this.wave} · ${getBossTitle(this.wave)}`
       : `WAVE ${this.wave} INCOMING${odLabel}`;
     this.waveBannerTimer = 2.4;
+    if (isBoss) {
+      this.sound.playBossSiren();
+    }
+    if (this.wave > 1 && this.wave % 5 === 0) {
+      triggerHappytime();
+    }
     if (
       !this.weatherOverride &&
       this.career.selectedWeatherPreset === 'auto' &&
-      isBossWaveNumber(this.wave, this.mode)
+      isBoss
     ) {
       this.setWeatherKind('storm');
     }
@@ -7949,6 +8325,7 @@ export class GameEngine {
           }
 
           const shouldDraftPerk =
+            this.wave === 1 ||
             this.wave % 2 === 0 ||
             this.wavePlan.isBossWave ||
             this.mode === 'boss_rush';
@@ -7967,6 +8344,7 @@ export class GameEngine {
               this.ownedCursedPerks,
               draftRng,
             );
+            this.sound.playPerkFanfare();
             this.uiSimulationPaused = true;
             this.clearHeldInputs();
             this.persistCurrentProgress(true);
@@ -8316,7 +8694,16 @@ export class GameEngine {
         const nextBucket = Math.floor(z.burnTimer / 0.5);
         if (nextBucket !== prevBucket) {
           const tickDmg = Math.max(2, Math.round(z.burnDps * 0.5));
-          const killedByBurn = this.damageZombie(z, tickDmg, false, 0, 1, 0, true);
+          const killedByBurn = this.damageZombie(
+            z,
+            tickDmg,
+            false,
+            0,
+            1,
+            0,
+            true,
+            'burn',
+          );
           if (killedByBurn) continue;
         }
       }
@@ -11109,6 +11496,7 @@ export class GameEngine {
         .lerp(bloodMoon ? _color.setHex(0x450a0a) : this.lightningColor, bloodMoon ? 0.45 : flashBoost * 0.45);
     }
 
+    this.sound.setRainAmbience(this.weatherRainStrength);
     // Rain InstancedMesh animation (modulated by Graphics Quality setting)
     const rainQualityScale = getRainQualityScale(this.settings.graphicsQuality);
     const activeDrops = Math.floor(
@@ -11134,6 +11522,9 @@ export class GameEngine {
         if (drop.y <= 0.05) {
           if (Math.random() < 0.08 * this.weatherRainStrength) {
             this.spawnRainSplash(drop.x, drop.z);
+            if (Math.random() < 0.45) {
+              this.puddleRipples?.spawn(drop.x, drop.z);
+            }
           }
           drop.y = 12.5 + Math.random() * 3.5;
           drop.x = this.playerX + (Math.random() * 2 - 1) * 19;
@@ -11150,6 +11541,9 @@ export class GameEngine {
 
   private updateVisualEffects(dt: number): void {
     this.updateWeatherVisuals(dt);
+    this.puddleRipples?.update(dt);
+    this.dashAfterimages?.update(dt);
+    this.shockPylons?.update(dt, this.lastTimestamp * 0.001);
 
     if (this.reactorCore) {
       this.reactorCore.crystal.rotation.y += dt * 1.4;
@@ -11372,6 +11766,9 @@ export class GameEngine {
       c.y += c.vy * dt;
       if (c.y <= 0.04) {
         c.y = 0.04;
+        if (c.vy < -1.15) {
+          this.sound.playShellClink();
+        }
         if (c.vy < -0.6) {
           c.vy = -c.vy * 0.36;
         } else {
@@ -11517,10 +11914,13 @@ export class GameEngine {
       ? 1 - Math.max(0, this.reloadTimer / reloadDur)
       : 0;
     const dashCd = this.getEffectiveDashCooldown();
+    const dashMaxCharges = this.getMaxDashCharges();
     const dashCooldownProgress =
-      this.dashCooldownTimer > 0
-        ? 1 - Math.min(1, this.dashCooldownTimer / dashCd)
-        : 1;
+      this.dashCharges >= dashMaxCharges
+        ? 1
+        : this.dashCooldownTimer > 0
+          ? 1 - Math.min(1, this.dashCooldownTimer / dashCd)
+          : 1;
     const chipMods = computeChipModifiers(this.career.equippedChips);
     const gearCd =
       TACTICAL_GEAR_SPECS[this.equippedGear].cooldownSec *
@@ -11727,6 +12127,70 @@ export class GameEngine {
       };
     }
 
+    // Project player screen coordinates for radial reload ring & off-screen directional edge arrows
+    const viewW = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+    const viewH = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
+    _vec3A.set(this.playerX, 0.95, this.playerZ).project(this.camera);
+    const playerScreenX = (_vec3A.x * 0.5 + 0.5) * viewW;
+    const playerScreenY = (-_vec3A.y * 0.5 + 0.5) * viewH;
+
+    const indicatorTargets: Array<{
+      id: string;
+      kind: 'zombie' | 'boss' | 'supply';
+      ndcX: number;
+      ndcY: number;
+      ndcZ: number;
+      distance: number;
+    }> = [];
+    if (this.phase === 'playing') {
+      if (this.supplyCrate) {
+        _vec3B.set(this.supplyCrate.x, 0.8, this.supplyCrate.z).project(this.camera);
+        indicatorTargets.push({
+          id: 'supply-crate',
+          kind: 'supply',
+          ndcX: _vec3B.x,
+          ndcY: _vec3B.y,
+          ndcZ: _vec3B.z,
+          distance: Math.hypot(
+            this.supplyCrate.x - this.playerX,
+            this.supplyCrate.z - this.playerZ,
+          ),
+        });
+      }
+      if (this.activeOrbitalPod) {
+        _vec3B.set(this.activeOrbitalPod.x, 1.0, this.activeOrbitalPod.z).project(this.camera);
+        indicatorTargets.push({
+          id: 'orbital-pod',
+          kind: 'supply',
+          ndcX: _vec3B.x,
+          ndcY: _vec3B.y,
+          ndcZ: _vec3B.z,
+          distance: Math.hypot(
+            this.activeOrbitalPod.x - this.playerX,
+            this.activeOrbitalPod.z - this.playerZ,
+          ),
+        });
+      }
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.dying) continue;
+        _vec3B.set(z.x, 1.0, z.z).project(this.camera);
+        indicatorTargets.push({
+          id: `z-${z.id}`,
+          kind: z.kind === 'boss' ? 'boss' : 'zombie',
+          ndcX: _vec3B.x,
+          ndcY: _vec3B.y,
+          ndcZ: _vec3B.z,
+          distance: Math.hypot(z.x - this.playerX, z.z - this.playerZ),
+        });
+      }
+    }
+    const offscreenIndicators = projectOffscreenIndicators(indicatorTargets, 5, 5);
+    const onboardingHints =
+      this.phase === 'playing'
+        ? getActiveOnboardingHints(this.onboarding, this.wave)
+        : [];
+
     this.callbacks.onHudUpdate({
       phase: this.phase,
       hp: Math.round(this.hp),
@@ -11741,6 +12205,12 @@ export class GameEngine {
       isReloading: this.isReloading,
       reloadProgress,
       dashCooldownProgress,
+      dashCharges: this.dashCharges,
+      dashMaxCharges,
+      offscreenIndicators,
+      onboardingHints,
+      playerScreenX,
+      playerScreenY,
       equippedGear: this.equippedGear,
       gearCooldownProgress,
       gearCooldownRemaining,
@@ -11916,6 +12386,12 @@ export class GameEngine {
         }
       }
     });
+    this.puddleRipples?.dispose(this.scene);
+    this.dashAfterimages?.dispose(this.scene);
+    this.scrapShards?.dispose(this.scene);
+    this.shockPylons?.dispose(this.scene);
+    this.orbitalSawblade?.dispose(this.scene);
+    this.titleDiorama?.dispose(this.scene);
     disposeSharedModelGeometries();
     this.composer?.dispose();
     this.composer = null;

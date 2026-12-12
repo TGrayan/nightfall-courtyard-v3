@@ -89,6 +89,12 @@ function createDefaultHudSnapshot(): HudSnapshot {
     isReloading: false,
     reloadProgress: 0,
     dashCooldownProgress: 1,
+    dashCharges: 2,
+    dashMaxCharges: 2,
+    offscreenIndicators: [],
+    onboardingHints: [],
+    playerScreenX: 640,
+    playerScreenY: 360,
     equippedGear: saved?.equippedGear ?? 'mine',
     gearCooldownProgress: 1,
     gearCooldownRemaining: 0,
@@ -687,6 +693,11 @@ export default function App() {
           onNextWeapon={() => engineRef.current?.switchWeapon()}
           onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
           onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleAutoFire={() => {
+            const next = { ...settings, autoFire: !settings.autoFire };
+            setSettings(next);
+            engineRef.current?.setSettings(next);
+          }}
           onPause={() => {
             setUpgradesOpen(false);
             engineRef.current?.pauseGame();
@@ -722,6 +733,7 @@ export default function App() {
           choices={hud.perkDraftChoices}
           cursedChoice={hud.cursedDraftChoice}
           ownedCount={hud.ownedPerks.length}
+          inRunScrap={hud.inRunScrap}
           perkRerollsRemaining={hud.perkRerollsRemaining}
           onRerollPerks={() => engineRef.current?.rerollPerkDraft()}
           onSelectPerk={(perkId) => engineRef.current?.choosePerk(perkId)}

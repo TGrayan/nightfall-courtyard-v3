@@ -105,11 +105,17 @@ import {
   DEFAULT_GAME_SETTINGS,
   getEffectivePixelRatio,
   getRainQualityScale,
+  getRecommendedGraphicsQuality,
   loadSettings,
   saveSettings,
   shouldEnableBloom,
   shouldEnableShadows,
 } from './settings';
+import {
+  createInitialOnboardingProgress,
+  getActiveOnboardingHints,
+  projectOffscreenIndicators,
+} from './tacticalHud';
 import {
   BESTIARY_ENTRIES,
   CLASS_ORDER,
@@ -683,7 +689,9 @@ test('game settings persist and clamp mobile pixelRatio to 1.5 max', () => {
   assert.equal(getEffectivePixelRatio('medium', 3.0, true, false), 1.25);
   assert.equal(getEffectivePixelRatio('low', 3.0, false, false), 0.75);
   assert.equal(getEffectivePixelRatio('high', 3.0, false, true), 1);
-  assert.equal(getEffectivePixelRatio('high', 2.0, false, false), 2);
+  assert.equal(getEffectivePixelRatio('high', 2.0, false, false), 1.5);
+  assert.equal(getRecommendedGraphicsQuality(390, 5), 'medium');
+  assert.equal(getRecommendedGraphicsQuality(1440, 0), 'high');
   assert.equal(shouldEnableShadows('low', false), false);
   assert.equal(shouldEnableShadows('high', false), true);
   assert.equal(shouldEnableShadows('high', true), false);
@@ -760,7 +768,7 @@ test('career stats, 12 skin thresholds, 8 classes, permanent scrap upgrades, and
 });
 
 test('perks, weapon mastery, and weapon evolutions unlock deterministically without duplicates', () => {
-  assert.equal(PERK_ORDER.length, 11);
+  assert.equal(PERK_ORDER.length, 17);
   const owned = ['cryo_rounds', 'vampiric_rounds'] as const;
   const draft = rollPerkDraftChoices([...owned], createSeededRng('perk-seed-1'));
   assert.equal(draft.length, 3);
@@ -1445,6 +1453,50 @@ test('v3.1.2 decluttered HUD toast selection, 2.5s auto-fade timing & compact we
     'MP5 • RLD',
   );
 });
+
+test('flagship tactical HUD: off-screen directional edge arrows and Wave 1 auto-fading onboarding hints', () => {
+  // Onboarding hints appear on Wave 1-2 until all 6 actions are completed, then clear automatically
+  const progress = createInitialOnboardingProgress();
+  const initialHints = getActiveOnboardingHints(progress, 1);
+  assert.equal(initialHints.length, 6);
+  assert.equal(initialHints.every((h) => !h.completed), true);
+
+  progress.moved = true;
+  progress.fired = true;
+  const partialHints = getActiveOnboardingHints(progress, 1);
+  assert.equal(partialHints.filter((h) => h.completed).length, 2);
+
+  // Wave 3+ hides onboarding hints even if uncompleted
+  assert.deepEqual(getActiveOnboardingHints(progress, 3), []);
+
+  // Completing all actions hides onboarding hints on Wave 1 immediately
+  progress.dashed = true;
+  progress.usedTactical = true;
+  progress.usedUltimate = true;
+  progress.reloaded = true;
+  assert.deepEqual(getActiveOnboardingHints(progress, 1), []);
+
+  // Off-screen indicators skip on-screen targets and prioritize Boss -> Supply -> closest Zombie
+  const indicators = projectOffscreenIndicators(
+    [
+      { id: 'onscreen', kind: 'zombie', ndcX: 0.2, ndcY: 0.1, ndcZ: 0.5, distance: 4 },
+      { id: 'z-far', kind: 'zombie', ndcX: 1.8, ndcY: 0.0, ndcZ: 0.6, distance: 18 },
+      { id: 'z-near', kind: 'zombie', ndcX: -1.6, ndcY: 0.0, ndcZ: 0.6, distance: 9 },
+      { id: 'supply-1', kind: 'supply', ndcX: 0.0, ndcY: 1.5, ndcZ: 0.6, distance: 15 },
+      { id: 'boss-1', kind: 'boss', ndcX: 0.0, ndcY: -1.6, ndcZ: 0.6, distance: 22 },
+    ],
+    4,
+    5,
+  );
+  assert.equal(indicators.length, 4);
+  assert.equal(indicators[0].id, 'boss-1');
+  assert.equal(indicators[1].id, 'supply-1');
+  assert.equal(indicators[2].id, 'z-near');
+  assert.equal(indicators[3].id, 'z-far');
+  assert.ok(indicators[0].yPct >= 88);
+  assert.ok(indicators[1].yPct <= 12);
+});
+
 
 
 

@@ -2,15 +2,77 @@ import {
   CursedPerkId,
   EvolutionId,
   PerkId,
+  PerkRarity,
   UpgradeLevels,
   WeaponId,
   WeaponMasteryLevels,
 } from './types';
 
+export const SCRAP_REROLL_COST = 15;
+
+export interface PerkRarityStyle {
+  label: string;
+  borderHex: string;
+  bgHex: string;
+  badgeTextHex: string;
+  glowRgba: string;
+}
+
+export const PERK_RARITY_STYLES: Record<PerkRarity, PerkRarityStyle> = {
+  common: {
+    label: 'COMMON',
+    borderHex: '#64748B',
+    bgHex: '#0F1522',
+    badgeTextHex: '#CBD5E1',
+    glowRgba: 'rgba(148, 163, 184, 0.14)',
+  },
+  rare: {
+    label: 'RARE',
+    borderHex: '#38BDF8',
+    bgHex: '#0B1829',
+    badgeTextHex: '#7DD3FC',
+    glowRgba: 'rgba(56, 189, 248, 0.24)',
+  },
+  epic: {
+    label: 'EPIC',
+    borderHex: '#C084FC',
+    bgHex: '#170E28',
+    badgeTextHex: '#E9D5FF',
+    glowRgba: 'rgba(192, 132, 252, 0.28)',
+  },
+  legendary: {
+    label: 'LEGENDARY',
+    borderHex: '#F59E0B',
+    bgHex: '#1F1507',
+    badgeTextHex: '#FDE68A',
+    glowRgba: 'rgba(245, 158, 11, 0.34)',
+  },
+};
+
 export interface PerkSpec {
   id: PerkId;
   name: string;
   tag: string;
+  rarity: PerkRarity;
+  iconKey:
+    | 'cryo'
+    | 'lightning'
+    | 'uv'
+    | 'vampire'
+    | 'turret'
+    | 'fire'
+    | 'pierce'
+    | 'coil'
+    | 'mag'
+    | 'crit'
+    | 'dash'
+    | 'ricochet'
+    | 'multishot'
+    | 'nova'
+    | 'sawblade'
+    | 'execute'
+    | 'adrenaline';
+  statTags: string[];
   summary: string;
   accentHex: string;
   evolutionHint?: string;
@@ -28,21 +90,33 @@ export const PERK_ORDER: PerkId[] = [
   'extended_drums',
   'critical_optics',
   'dash_shockwave',
+  'ricochet_rounds',
+  'twin_barrels',
+  'explosive_reload',
+  'orbital_sawblade',
+  'execute_crits',
+  'adrenaline_dash',
 ];
 
 export const PERK_SPECS: Record<PerkId, PerkSpec> = {
   cryo_rounds: {
     id: 'cryo_rounds',
-    name: 'Cryo Rounds',
+    name: 'Cryo Frost Bullets',
     tag: 'CROWD CONTROL',
+    rarity: 'rare',
+    iconKey: 'cryo',
+    statTags: ['-30% ENEMY SPEED', '2.8s CHILL'],
     summary: 'Bullets chill Runners and Riot Breachers, slowing movement by 30% for 2.8s.',
     accentHex: '#38BDF8',
     evolutionHint: 'Evolves Cryo-Carbine Lv5 -> Absolute Zero Beam · Synergizes Mortar',
   },
   storm_conductor: {
     id: 'storm_conductor',
-    name: 'Storm Conductor',
+    name: 'Chain Lightning Arcs',
     tag: 'ARC VOLTAGE',
+    rarity: 'epic',
+    iconKey: 'lightning',
+    statTags: ['22–45% ARC PROC', 'MULTI-TARGET ZAP'],
     summary: 'Shots have a 22% chance (45% in Storm/Rain) to arc chain-lightning to nearby infected.',
     accentHex: '#60A5FA',
   },
@@ -50,28 +124,40 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'uv_overdrive',
     name: 'UV Overdrive',
     tag: 'BEAM BURN',
+    rarity: 'common',
+    iconKey: 'uv',
+    statTags: ['+32% BEAM CONE', 'REVEALS STALKERS'],
     summary: 'Widens tactical flashlight cone by 32% and scorches Shadow Stalkers inside the beam.',
     accentHex: '#A855F7',
   },
   vampiric_rounds: {
     id: 'vampiric_rounds',
-    name: 'Vampiric Rounds',
+    name: 'Vampire Lifesteal',
     tag: 'SUSTAIN',
-    summary: 'Syphon +2% Max HP every 5 zombie eliminations.',
+    rarity: 'rare',
+    iconKey: 'vampire',
+    statTags: ['+2% MAX HP / 5 KILLS', 'COMBAT SUSTAIN'],
+    summary: 'Syphon +2% Max HP every 5 zombie eliminations to stay aggressive in deep waves.',
     accentHex: '#EF4444',
   },
   twin_turrets: {
     id: 'twin_turrets',
     name: 'Twin-Barrel Turrets',
     tag: 'FIREPOWER',
+    rarity: 'common',
+    iconKey: 'turret',
+    statTags: ['DUAL BURST', '+35% TURRET DPS'],
     summary: 'Sentry Turrets fire piercing dual-round bursts for +35% effective burst output.',
     accentHex: '#22C55E',
   },
   incendiary: {
     id: 'incendiary',
-    name: 'Incendiary Shells',
+    name: 'Incendiary Napalm',
     tag: 'THERMITE',
-    summary: 'Ignites hit targets for 18% burn DoT over 2.5s.',
+    rarity: 'rare',
+    iconKey: 'fire',
+    statTags: ['18% BURN DOT', '2.5s IGNITE'],
+    summary: 'Ignites hit targets for blistering orange napalm burn damage over 2.5s.',
     accentHex: '#F97316',
     evolutionHint:
       "Evolves Shotgun Lv5 -> Dragon's Breath & Chem-Thrower Lv5 -> Napalm Bio-Blaster",
@@ -80,6 +166,9 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'piercing_core',
     name: 'Piercing Core',
     tag: 'BALLISTICS',
+    rarity: 'common',
+    iconKey: 'pierce',
+    statTags: ['+1 PIERCE', '+12% ARMOR PEN'],
     summary: '+1 bullet pierce on non-piercing weapons and +12% armor penetration damage.',
     accentHex: '#06B6D4',
     evolutionHint:
@@ -89,6 +178,9 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'shockwave_coil',
     name: 'Shockwave Coil',
     tag: 'TESLA TECH',
+    rarity: 'rare',
+    iconKey: 'coil',
+    statTags: ['EMP STAGGER', 'AOE PULSE'],
     summary: 'Explosions & deployed gear emit an electro-pulse that staggers nearby enemies.',
     accentHex: '#F59E0B',
     evolutionHint:
@@ -98,6 +190,9 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'extended_drums',
     name: 'Extended Drums',
     tag: 'MAGAZINE',
+    rarity: 'common',
+    iconKey: 'mag',
+    statTags: ['+25% MAG SIZE', '+15% RELOAD SPD'],
     summary: '+25% magazine capacity and +15% faster reload cycles.',
     accentHex: '#EAB308',
     evolutionHint: 'Evolves Vulcan Minigun Lv5 -> Hellfire Gatling',
@@ -106,6 +201,9 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'critical_optics',
     name: 'Critical Optics',
     tag: 'PRECISION',
+    rarity: 'rare',
+    iconKey: 'crit',
+    statTags: ['+14% CRIT CHANCE', '2.1x GOLD CRIT'],
     summary: '+14% critical hit chance (2.1x gold crit damage multiplier).',
     accentHex: '#F59E0B',
     evolutionHint: 'Evolves Gauss Carbine Lv5 -> Singularity Railgun',
@@ -114,9 +212,72 @@ export const PERK_SPECS: Record<PerkId, PerkSpec> = {
     id: 'dash_shockwave',
     name: 'Dash Shockwave',
     tag: 'MOBILITY',
+    rarity: 'common',
+    iconKey: 'dash',
+    statTags: ['KINETIC PUSH', 'CLEARS ACID'],
     summary: 'Tactical Dash emits a kinetic pulse pushing enemies away and clearing acid.',
     accentHex: '#38BDF8',
     evolutionHint: 'Evolves Pulse Katana Lv5 -> Void Cleaver',
+  },
+  ricochet_rounds: {
+    id: 'ricochet_rounds',
+    name: 'Ricochet Rounds',
+    tag: 'DEFLECTION',
+    rarity: 'rare',
+    iconKey: 'ricochet',
+    statTags: ['+1 RICOCHET BOUNCE', '75% BOUNCE DMG'],
+    summary: 'Primary shots ricochet off struck enemies into a nearby zombie for 75% damage.',
+    accentHex: '#22D3EE',
+  },
+  twin_barrels: {
+    id: 'twin_barrels',
+    name: 'Twin Barrels',
+    tag: 'MULTISHOT',
+    rarity: 'epic',
+    iconKey: 'multishot',
+    statTags: ['+1 MULTISHOT', 'PARALLEL VOLLEY'],
+    summary: 'Fires an additional synchronized projectile per trigger pull across all firearms.',
+    accentHex: '#C084FC',
+  },
+  explosive_reload: {
+    id: 'explosive_reload',
+    name: 'Explosive Reload Nova',
+    tag: 'BLAST WAVE',
+    rarity: 'rare',
+    iconKey: 'nova',
+    statTags: ['4.8m NOVA BLAST', 'IGNITES HORDE'],
+    summary: 'Completing any reload unleashes a fiery shockwave blasting and knocking back nearby zombies.',
+    accentHex: '#FB923C',
+  },
+  orbital_sawblade: {
+    id: 'orbital_sawblade',
+    name: 'Orbital Sawblade Drone',
+    tag: 'ORBITAL TECH',
+    rarity: 'legendary',
+    iconKey: 'sawblade',
+    statTags: ['360° ENERGY BLADE', 'CONSTANT SLICE'],
+    summary: 'Deploys a high-RPM plasma sawblade orbiting your position, shredding zombies on contact.',
+    accentHex: '#F59E0B',
+  },
+  execute_crits: {
+    id: 'execute_crits',
+    name: 'Execute Crits',
+    tag: 'LETHALITY',
+    rarity: 'epic',
+    iconKey: 'execute',
+    statTags: ['EXECUTE <22% HP', '+8% CRIT CHANCE'],
+    summary: 'Grants +8% Crit chance; critical strikes instantly execute non-boss infected under 22% HP.',
+    accentHex: '#F43F5E',
+  },
+  adrenaline_dash: {
+    id: 'adrenaline_dash',
+    name: 'Adrenaline Dash',
+    tag: 'OVERCLOCK',
+    rarity: 'legendary',
+    iconKey: 'adrenaline',
+    statTags: ['+1 DASH CHARGE', '+25% POST-DASH ROF'],
+    summary: 'Adds +1 Dash charge, trims Dash cooldown by 22%, and surges fire rate by +25% for 2.5s after dashing.',
+    accentHex: '#38BDF8',
   },
 };
 

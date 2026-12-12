@@ -41,7 +41,7 @@ import {
 } from '../game/types';
 import { CLASS_TACTICAL_SPECS, ULTIMATE_SPECS } from '../game/ultimates';
 import { PHASE1_ARMORY_WEAPONS, WEAPON_SPECS } from '../game/weapons';
-import { AD_SCRAP_REWARD, IS_CRAZYGAMES } from '../services/crazygames';
+import { AD_SCRAP_REWARD, ADS_ENABLED } from '../services/crazygames';
 
 interface WorkshopPanelProps {
   career: CareerStats;
@@ -288,7 +288,7 @@ export const WorkshopPanel: React.FC<WorkshopPanelProps> = ({
             <span>Permanent Scrap Armory</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {IS_CRAZYGAMES && (
+            {ADS_ENABLED && (
               <button
                 type="button"
                 data-testid="techlab-watch-ad-scrap-btn"
@@ -315,7 +315,7 @@ export const WorkshopPanel: React.FC<WorkshopPanelProps> = ({
             </span>
           </div>
         </div>
-        {IS_CRAZYGAMES && adNotice && (
+        {ADS_ENABLED && adNotice && (
           <div
             data-testid="techlab-ad-notice"
             className={`mb-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
